@@ -53,7 +53,10 @@ Check (-not $update.HasExited) 'an update from the app waits until it has quit'
 $lock.Close()
 Check ($update.WaitForExit(60000) -and $update.ExitCode -eq 0) 'and then continues'
 Check (Test-Path $desktopLink) 'and keeps the shortcuts'
-Start-Sleep 5 # The app it started again has to be gone before the next step.
+# Stop the newly started ktool process (real binary stays running; stub already exited).
+Start-Sleep 5
+Get-Process ktool -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 2
 
 # As if the user had chosen another Start menu folder in the wizard.
 Set-ItemProperty (UninstallKey).PSPath StartMenuFolder 'My Tools'
@@ -66,6 +69,10 @@ Check (Test-Path "$programs\My Tools\kTool.lnk") 'the Start menu folder is remem
 Check (-not (Test-Path "$programs\kTool")) 'there is no second Start menu folder'
 Check ((RawPath) -eq "$($originalPath.TrimEnd(';'));$second") 'the PATH choice is remembered and points to the new folder'
 Check ((OpensIpa) -eq 'kTool.ipa') 'the association is remembered'
+
+# Ensure ktool is not running before silent uninstall.
+Get-Process ktool -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 1
 
 # "_?=" keeps the uninstaller from continuing in a copy of itself.
 Check ((Run "$second\Uninstall.exe" "/S _?=$second") -eq 0) 'uninstalls'
