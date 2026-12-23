@@ -108,10 +108,19 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deeper technical details.
 ### Prebuilt Binaries
 Download the latest release for your platform from [GitHub Releases](https://github.com/nk-alam/ktool/releases):
 
-- **Linux (`x86_64` / `aarch64`):** `.AppImage` or portable `.tar.gz` (`ktool` + `ktool-cli`; requires `usbmuxd` for USB device detection).
-- **macOS (`arm64` Apple Silicon & `x86_64` Intel):** `.dmg` (drag **kTool.app** to **Applications**; if ad-hoc signed, right-click → **Open** on first launch) + `ktool-cli`.
-- **Windows (`x86_64` / `x86` / `arm64`):** `-setup.exe` NSIS installer (with optional PATH & `.ipa`/`.tipa` file association), `-portable.exe`, and `ktool-cli.exe`.
-- Every tagged release includes a verified **`checksums.txt`** (SHA-256).
+| Platform | Packages | Notes |
+| --- | --- | --- |
+| **Linux (`x86_64` / `aarch64`)** | `.deb` (Debian/Ubuntu), `.rpm` (Fedora/RHEL), `.pkg.tar.zst` (Arch), `.appimage`, `.tar.gz` | Includes `ktool` GUI + `ktool-cli` + desktop entry & icons; enable `usbmuxd` for USB |
+| **macOS (`arm64` Apple Silicon & `x86_64` Intel)** | `.dmg`, `.zip`, `ktool-cli-*.tar.gz` | Drag **kTool.app** to **Applications**; right-click → **Open** on first launch if ad-hoc signed |
+| **Windows (`x86_64` / `x86` / `arm64`)** | `-setup.exe` (NSIS installer), `-portable.exe`, `.zip`, `ktool-cli-*.exe` | Optional PATH & `.ipa`/`.tipa` association |
+| **Verification** | `SHA256SUMS.txt` + SLSA build provenance | Every release is checksummed & attested in GitHub Actions |
+
+#### Quick Install (Linux Packages)
+```bash
+sudo apt install ./kTool_2.0.0_amd64.deb       # Debian / Ubuntu / Pop!_OS / Mint
+sudo dnf install ./ktool-2.0.0-1.x86_64.rpm    # Fedora / RHEL / openSUSE
+sudo pacman -U ./ktool-2.0.0-1-x86_64.pkg.tar.zst  # Arch / Manjaro / EndeavourOS
+```
 
 ### Linux USB Prerequisites
 On Debian/Ubuntu/Fedora/Arch, ensure `usbmuxd` is installed and running so iPhones/iPads appear over USB:

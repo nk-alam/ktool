@@ -1,15 +1,27 @@
-name: Release
+name: Release (All Platforms)
 
 on:
   push:
     tags:
-      - v*
+      - "v*"
   workflow_dispatch:
     inputs:
+      create_release:
+        description: "Publish downloadable GitHub Release"
+        type: boolean
+        default: true
+      version:
+        description: "Version override (optional, e.g. 2.0.0 — defaults to Cargo.toml)"
+        type: string
+        default: ""
+      prerelease:
+        description: "Mark release as pre-release"
+        type: boolean
+        default: false
       draft:
         description: "Create release as draft"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -18,46 +30,150 @@ env:
   BINARY_NAME: ktool
   BINARY_NAME_CLI: ktool-cli
   BUNDLE_NAME: kTool
+  NFPM_VERSION: "2.49.2"
 
 jobs:
-  build-linux:
+  prepare:
+    name: Prepare & Verify Metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve version & validate tag
+        id: meta
+        run: |
+          CARGO_VERSION=$(awk '/\[workspace.package\]/,/^$/' Cargo.toml | sed -nE 's/^version *= *"([^"]*)".*/\1/p')
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.version }}" ]]; then
+            VERSION="${{ inputs.version }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            if [[ "$TAG_VER" != "$CARGO_VERSION" ]]; then
+              echo "::warning::Tag v${TAG_VER} differs from Cargo.toml version ${CARGO_VERSION}; using tag version."
+            fi
+            VERSION="$TAG_VER"
+          else
+            VERSION="$CARGO_VERSION"
+          fi
+          VERSION="${VERSION#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: $VERSION (tag: v$VERSION)"
+
+  test-gate:
+    name: Test Gate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libglib2.0-dev libsecret-1-dev libgtk-3-dev libxkbcommon-dev libxdo-dev libappindicator3-dev
+
+      - name: Run unit tests
+        run: cargo test --workspace --exclude omnisette --exclude ktool_gestalt --locked
+
+  build-linux:
+    name: Linux (${{ matrix.arch }}) · deb/rpm/arch/AppImage
+    runs-on: ${{ matrix.os }}
+    needs: [prepare]
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
             arch: x86_64
+            deb_arch: amd64
+            nfpm_arch: amd64
+            nfpm_tar_arch: x86_64
           - os: ubuntu-24.04-arm
             arch: aarch64
+            deb_arch: arm64
+            nfpm_arch: arm64
+            nfpm_tar_arch: arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Install dependencies
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder libglib2.0-dev libsecret-1-dev libgtk-3-dev libpng-dev libjpeg-dev libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-dev libexpat1-dev libtiff-dev libxdo-dev libappindicator3-dev
+          sudo apt-get install -y --no-install-recommends \
+            dpkg-dev flatpak flatpak-builder libglib2.0-dev libsecret-1-dev \
+            libgtk-3-dev libpng-dev libjpeg-dev libgl1-mesa-dev libglu1-mesa-dev \
+            libxkbcommon-dev libexpat1-dev libtiff-dev libxdo-dev libappindicator3-dev
 
-      - name: Build AppImage and portable archive
+      - name: Install nFPM (RPM / Arch packaging)
         run: |
-          make linux PROFILE=release APPIMAGE=1
-          tar -czf "dist/kTool-linux-${{ matrix.arch }}.tar.gz" -C target/release ktool ktool-cli
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_${{ matrix.nfpm_tar_arch }}.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin nfpm
+          nfpm --version
+
+      - name: Build AppImage & release binaries
+        run: make linux PROFILE=release APPIMAGE=1
+
+      - name: Build Debian (.deb) package
+        run: |
+          chmod +x package/linux/build-deb.sh package/linux/postinst.sh
+          ./package/linux/build-deb.sh "${{ needs.prepare.outputs.version }}" "${{ matrix.deb_arch }}" target/release dist
+
+      - name: Build RPM (.rpm) & Arch (.pkg.tar.zst) packages
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
+        run: |
+          nfpm package -f package/linux/nfpm.yaml -p rpm -t dist/
+          nfpm package -f package/linux/nfpm.yaml -p archlinux -t dist/
+
+      - name: Build portable .tar.gz archive
+        run: |
+          STAGE=$(mktemp -d)
+          PKG_DIR="$STAGE/kTool-linux-${{ matrix.arch }}"
+          mkdir -p "$PKG_DIR"
+          cp target/release/ktool target/release/ktool-cli "$PKG_DIR/"
+          cp README.md LICENSE "$PKG_DIR/"
+          cp package/linux/io.github.nkalam.kTool.desktop "$PKG_DIR/"
+          cp package/linux/icons/hicolor/256x256/apps/io.github.nkalam.kTool.png "$PKG_DIR/ktool.png"
+          tar -czf "dist/kTool-linux-${{ matrix.arch }}.tar.gz" -C "$STAGE" "kTool-linux-${{ matrix.arch }}"
+          rm -rf "$STAGE"
+
+      - name: Verify generated Linux packages
+        run: |
+          ls -lh dist/
+          dpkg-deb --contents "dist/kTool_${{ needs.prepare.outputs.version }}_${{ matrix.deb_arch }}.deb" | head -n 30
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ktool-linux-${{ matrix.arch }}
           path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
             dist/*.appimage
             dist/*.tar.gz
             dist/ktool-cli-*
 
   build-windows:
+    name: Windows (${{ matrix.arch }}) · exe/zip
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    needs: [prepare]
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -78,39 +194,50 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Install mingw-w64 (x86_64/x86)
+      - name: Install mingw-w64 & zip (x86_64/x86)
         if: matrix.arch == 'x86_64' || matrix.arch == 'x86'
         run: |
           sudo apt-get update
-          sudo apt-get install -y mingw-w64 nasm
+          sudo apt-get install -y --no-install-recommends mingw-w64 nasm zip
 
-      - name: Build binaries (Linux cross-compile)
+      - name: Build binaries & portable .zip (Linux cross-compile)
         if: matrix.arch != 'arm64'
         run: |
           cargo build --bins --workspace --release --target ${{ matrix.target }} --locked
-          mkdir -p dist
-          cp target/${{ matrix.target }}/release/ktool.exe dist/kTool-windows-${{ matrix.arch }}-portable.exe
-          cp target/${{ matrix.target }}/release/ktool-cli.exe dist/ktool-cli-windows-${{ matrix.arch }}.exe
+          mkdir -p dist "dist/zip-stage/kTool-windows-${{ matrix.arch }}"
+          cp "target/${{ matrix.target }}/release/ktool.exe" "dist/kTool-windows-${{ matrix.arch }}-portable.exe"
+          cp "target/${{ matrix.target }}/release/ktool-cli.exe" "dist/ktool-cli-windows-${{ matrix.arch }}.exe"
+          cp "target/${{ matrix.target }}/release/ktool.exe" "target/${{ matrix.target }}/release/ktool-cli.exe" README.md LICENSE \
+            "dist/zip-stage/kTool-windows-${{ matrix.arch }}/"
+          (cd dist/zip-stage && zip -r "../kTool-windows-${{ matrix.arch }}.zip" "kTool-windows-${{ matrix.arch }}")
+          rm -rf dist/zip-stage
 
-      - name: Build binaries (Windows ARM64 native)
+      - name: Build binaries & portable .zip (Windows ARM64 native)
         if: matrix.arch == 'arm64'
         shell: pwsh
         run: |
           cargo build --bins --workspace --release --target ${{ matrix.target }} --locked
-          New-Item -ItemType Directory -Force -Path dist
+          New-Item -ItemType Directory -Force -Path "dist/zip-stage/kTool-windows-${{ matrix.arch }}" | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/ktool.exe" "dist/kTool-windows-${{ matrix.arch }}-portable.exe"
           Copy-Item "target/${{ matrix.target }}/release/ktool-cli.exe" "dist/ktool-cli-windows-${{ matrix.arch }}.exe"
+          Copy-Item "target/${{ matrix.target }}/release/ktool.exe","target/${{ matrix.target }}/release/ktool-cli.exe","README.md","LICENSE" `
+            "dist/zip-stage/kTool-windows-${{ matrix.arch }}/"
+          Compress-Archive -Path "dist/zip-stage/kTool-windows-${{ matrix.arch }}" -DestinationPath "dist/kTool-windows-${{ matrix.arch }}.zip" -Force
+          Remove-Item -Recurse -Force "dist/zip-stage"
 
-      - name: Upload Windows binaries
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ktool-windows-${{ matrix.arch }}
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.zip
 
   build-windows-installer:
+    name: Windows Installer (${{ matrix.arch }}) · setup.exe
     runs-on: windows-latest
-    needs: [build-windows]
-    timeout-minutes: 20
+    needs: [prepare, build-windows]
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -118,7 +245,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download Windows Artifacts
+      - name: Download Windows artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # 8.0.1
         with:
           name: ktool-windows-${{ matrix.arch }}
@@ -127,24 +254,29 @@ jobs:
       - name: Install NSIS
         run: choco install nsis.portable
 
-      - name: Build NSIS Installer
+      - name: Build NSIS setup.exe
         run: |
           mkdir dist\nsis
           copy package\windows\* dist\nsis\
           copy dist\kTool-windows-${{ matrix.arch }}-portable.exe dist\nsis\ktool.exe
           copy dist\ktool-cli-windows-${{ matrix.arch }}.exe dist\nsis\ktool-cli.exe
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"$').Matches.Groups[1].Value
-          makensis /DAPPVERSION=$version dist\nsis\installer.nsi
+          makensis /WX /DAPPVERSION=${{ needs.prepare.outputs.version }} dist\nsis\installer.nsi
           move dist\nsis\installer.exe dist\kTool-windows-${{ matrix.arch }}-setup.exe
 
-      - name: Upload Installer
+      - name: Smoke-test x86_64 installer silently
+        if: matrix.arch == 'x86_64'
+        run: package\windows\test-installer.ps1 -Setup (Resolve-Path dist\kTool-windows-x86_64-setup.exe)
+
+      - name: Upload Windows installer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ktool-windows-installer-${{ matrix.arch }}
           path: dist/kTool-windows-${{ matrix.arch }}-setup.exe
 
   build-macos:
+    name: macOS (${{ matrix.arch }}) · dmg/zip
     runs-on: macos-15
+    needs: [prepare]
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -155,7 +287,6 @@ jobs:
           - target: x86_64-apple-darwin
             arch: x86_64
     env:
-      # Without these secrets the app is ad-hoc signed and not notarized.
       HAS_CERTIFICATE: ${{ secrets.DEV_ID_P12_BASE64 != '' }}
       HAS_NOTARY_LOGIN: ${{ secrets.DEV_ID_P12_BASE64 != '' && secrets.APPLE_ID_PASSWORD != '' }}
     steps:
@@ -171,8 +302,9 @@ jobs:
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/ktool" "dist/ktool-macos-${{ matrix.arch }}"
           cp "target/${{ matrix.target }}/release/ktool-cli" "dist/ktool-cli-macos-${{ matrix.arch }}"
+          tar -czf "dist/ktool-cli-macos-${{ matrix.arch }}.tar.gz" -C dist "ktool-cli-macos-${{ matrix.arch }}"
 
-      - name: Setup Certificates
+      - name: Import Developer ID Certificate
         if: env.HAS_CERTIFICATE == 'true'
         uses: apple-actions/import-codesign-certs@5142e029c445c10ffc7149d172e540235a065466 # v7.0.0
         with:
@@ -182,17 +314,17 @@ jobs:
       - name: Install create-dmg
         run: brew install create-dmg
 
-      - name: Create App Bundle
+      - name: Create kTool.app bundle
         run: |
           cp -R package/macos/kTool.app dist/kTool.app
           cp "dist/ktool-macos-${{ matrix.arch }}" dist/kTool.app/Contents/MacOS/ktool
           chmod +x dist/kTool.app/Contents/MacOS/ktool
           strip dist/kTool.app/Contents/MacOS/ktool
-          VERSION=$(awk '/\[workspace.package\]/,/^$/' Cargo.toml | sed -nE 's/version *= *"([^"]*)".*/\1/p')
+          VERSION="${{ needs.prepare.outputs.version }}"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" ./dist/kTool.app/Contents/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" ./dist/kTool.app/Contents/Info.plist
 
-      - name: Codesign
+      - name: Codesign bundle
         env:
           IDENTITY: ${{ env.HAS_CERTIFICATE == 'true' && secrets.DEV_ID_IDENTITY_NAME || '-' }}
         run: |
@@ -201,7 +333,10 @@ jobs:
           codesign --deep --force --options runtime \
             --sign "$IDENTITY" dist/dmg/${{ env.BUNDLE_NAME }}.app
 
-      - name: Create DMG
+      - name: Create portable .zip archive
+        run: ditto -c -k --sequesterRsrc --keepParent "dist/dmg/${{ env.BUNDLE_NAME }}.app" "dist/${{ env.BUNDLE_NAME }}-macos-${{ matrix.arch }}.zip"
+
+      - name: Create .dmg disk image
         run: |
           create-dmg \
             --volname "${{ env.BUNDLE_NAME }}" \
@@ -223,19 +358,24 @@ jobs:
             --team-id "${{ secrets.APPLE_ID_TEAM }}" --wait
           xcrun stapler staple "dist/${{ env.BUNDLE_NAME }}-macos-${{ matrix.arch }}.dmg"
 
-      - name: Upload macOS Artifacts
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ktool-macos-${{ matrix.arch }}
           path: |
             dist/${{ env.BUNDLE_NAME }}-macos-${{ matrix.arch }}.dmg
-            dist/ktool-cli-macos-${{ matrix.arch }}
+            dist/${{ env.BUNDLE_NAME }}-macos-${{ matrix.arch }}.zip
+            dist/ktool-cli-macos-${{ matrix.arch }}.tar.gz
 
   release:
+    name: Publish Cross-Platform Release
     runs-on: ubuntu-24.04
-    needs: [build-linux, build-windows-installer, build-macos]
+    needs: [prepare, test-gate, build-linux, build-windows-installer, build-macos]
+    timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -244,29 +384,78 @@ jobs:
         with:
           path: prepare/
 
-      - name: Gather release assets and generate SHA-256 checksums
+      - name: Collect release assets & generate SHA256SUMS.txt
         run: |
           mkdir -p upload
-          find prepare -type f \( -name '*.appimage' -o -name '*.tar.gz' -o -name '*.dmg' -o -name '*.exe' -o -name 'ktool-cli*' \) -exec mv {} upload/ \;
-          (cd upload && sha256sum * > checksums.txt)
+          find prepare -type f \( \
+            -name '*.deb' -o \
+            -name '*.rpm' -o \
+            -name '*.pkg.tar.zst' -o \
+            -name '*.appimage' -o \
+            -name '*.dmg' -o \
+            -name '*.exe' -o \
+            -name '*.zip' -o \
+            -name '*.tar.gz' -o \
+            -name 'ktool-cli-*' \
+          \) -exec mv {} upload/ \;
+          (cd upload && sha256sum * | sort -k2 > SHA256SUMS.txt)
           ls -lh upload/
-          cat upload/checksums.txt
+          echo "=== SHA256SUMS.txt ==="
+          cat upload/SHA256SUMS.txt
 
-      - name: Extract Version
-        id: get_version
+      - name: Generate categorized release notes
         run: |
-          VERSION=$(awk '/\[workspace.package\]/,/^$/' Cargo.toml | sed -nE 's/version *= *"([^"]*)".*/\1/p')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          TAG="${{ needs.prepare.outputs.tag }}"
+          VER="${{ needs.prepare.outputs.version }}"
+          BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          {
+            echo "## Downloads — kTool ${TAG} (IPA Installer)"
+            echo ""
+            echo "| Platform | Package | Architecture | Format |"
+            echo "| --- | --- | --- | --- |"
+            echo "| **Linux (Debian / Ubuntu)** | [\`kTool_${VER}_amd64.deb\`](${BASE}/kTool_${VER}_amd64.deb) | x86_64 | \`.deb\` |"
+            echo "| **Linux (Debian / Ubuntu)** | [\`kTool_${VER}_arm64.deb\`](${BASE}/kTool_${VER}_arm64.deb) | aarch64 | \`.deb\` |"
+            echo "| **Linux (Fedora / RHEL)** | [\`ktool-${VER}-1.x86_64.rpm\`](${BASE}/ktool-${VER}-1.x86_64.rpm) | x86_64 | \`.rpm\` |"
+            echo "| **Linux (Fedora / RHEL)** | [\`ktool-${VER}-1.aarch64.rpm\`](${BASE}/ktool-${VER}-1.aarch64.rpm) | aarch64 | \`.rpm\` |"
+            echo "| **Linux (Arch / Manjaro)** | [\`ktool-${VER}-1-x86_64.pkg.tar.zst\`](${BASE}/ktool-${VER}-1-x86_64.pkg.tar.zst) | x86_64 | \`.pkg.tar.zst\` |"
+            echo "| **Linux (Arch / Manjaro)** | [\`ktool-${VER}-1-aarch64.pkg.tar.zst\`](${BASE}/ktool-${VER}-1-aarch64.pkg.tar.zst) | aarch64 | \`.pkg.tar.zst\` |"
+            echo "| **Linux (Universal)** | [\`kTool-linux-x86_64.appimage\`](${BASE}/kTool-linux-x86_64.appimage) | x86_64 | \`.appimage\` |"
+            echo "| **Linux (Universal)** | [\`kTool-linux-aarch64.appimage\`](${BASE}/kTool-linux-aarch64.appimage) | aarch64 | \`.appimage\` |"
+            echo "| **Linux (Portable)** | [\`kTool-linux-x86_64.tar.gz\`](${BASE}/kTool-linux-x86_64.tar.gz) · [\`aarch64\`](${BASE}/kTool-linux-aarch64.tar.gz) | x86_64 / aarch64 | \`.tar.gz\` |"
+            echo "| **macOS (Apple Silicon)** | [\`kTool-macos-arm64.dmg\`](${BASE}/kTool-macos-arm64.dmg) · [\`zip\`](${BASE}/kTool-macos-arm64.zip) | arm64 | \`.dmg\` / \`.zip\` |"
+            echo "| **macOS (Intel)** | [\`kTool-macos-x86_64.dmg\`](${BASE}/kTool-macos-x86_64.dmg) · [\`zip\`](${BASE}/kTool-macos-x86_64.zip) | x86_64 | \`.dmg\` / \`.zip\` |"
+            echo "| **Windows (Installer)** | [\`kTool-windows-x86_64-setup.exe\`](${BASE}/kTool-windows-x86_64-setup.exe) · [\`arm64\`](${BASE}/kTool-windows-arm64-setup.exe) · [\`x86\`](${BASE}/kTool-windows-x86-setup.exe) | x64 / arm64 / x86 | NSIS \`.exe\` |"
+            echo "| **Windows (Portable)** | [\`kTool-windows-x86_64-portable.exe\`](${BASE}/kTool-windows-x86_64-portable.exe) · [\`zip\`](${BASE}/kTool-windows-x86_64.zip) | x64 | \`.exe\` / \`.zip\` |"
+            echo "| **Checksums** | [\`SHA256SUMS.txt\`](${BASE}/SHA256SUMS.txt) | All | SHA-256 |"
+            echo ""
+            echo "### Quick Install"
+            echo "- **Debian / Ubuntu:** \`sudo apt install ./kTool_${VER}_amd64.deb\`"
+            echo "- **Fedora / RHEL:** \`sudo dnf install ./ktool-${VER}-1.x86_64.rpm\`"
+            echo "- **Arch Linux:** \`sudo pacman -U ./ktool-${VER}-1-x86_64.pkg.tar.zst\`"
+            echo "- **Linux USB support:** \`sudo systemctl enable --now usbmuxd\`"
+            echo "- **macOS (ad-hoc signed):** Right-click \`kTool.app\` → **Open** on first launch."
+            echo ""
+            echo "---"
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Attest build provenance (SLSA)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.create_release
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "upload/*"
 
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.create_release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v3.0.2
         with:
-          name: "kTool v${{ steps.get_version.outputs.version }}"
-          tag_name: "v${{ steps.get_version.outputs.version }}"
+          name: "kTool ${{ needs.prepare.outputs.tag }}"
+          tag_name: "${{ needs.prepare.outputs.tag }}"
+          body_path: release-notes.md
           files: upload/*
           generate_release_notes: true
           fail_on_unmatched_files: true
-          draft: false
+          prerelease: ${{ inputs.prerelease || false }}
+          draft: ${{ inputs.draft || false }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

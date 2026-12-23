@@ -153,6 +153,10 @@ ifeq ($(NSIS),1)
 	@mv dist/nsis/installer.exe dist/kTool-$(SUFFIX)-setup.exe
 endif
 
+deb:
+	@chmod +x package/linux/build-deb.sh
+	@./package/linux/build-deb.sh
+
 install:
 ifeq ($(OS),linux)
 ifneq ($(PREFIX),$(APPIMAGE_APPDIR)/usr)
