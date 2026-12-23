@@ -699,33 +699,37 @@ jobs:
         with:
           subject-path: "upload/*"
 
-      - name: Commit version bump & create release tag
+      - name: Commit version bump to main
+        id: bump
         if: needs.prepare.outputs.commit_version_bump == 'true'
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           python3 .github/scripts/set-version.py "$VERSION"
+          TARGET_SHA="${{ github.sha }}"
           if ! git diff --quiet -- Cargo.toml Cargo.lock; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add Cargo.toml Cargo.lock
             git commit -m "chore(release): bump version to ${TAG}"
+            # Push only the Cargo.toml/Cargo.lock commit; tag creation happens via the
+            # GitHub Releases API below so GITHUB_TOKEN never hits the `workflows` scope error.
+            if git push origin HEAD:main; then
+              TARGET_SHA=$(git rev-parse HEAD)
+              echo "Pushed version bump commit ${TARGET_SHA} to main."
+            else
+              echo "::warning::Could not fast-forward main (new commits or protection); tagging ${GITHUB_SHA}."
+            fi
           fi
-          git tag -f "$TAG"
-          git push origin "$TAG"
-          # Fast-forward main when no newer commit landed during the build.
-          if git push origin HEAD:main; then
-            echo "Pushed version bump commit to main."
-          else
-            echo "::warning::main moved while the release was building; tag ${TAG} still points to the exact released commit."
-          fi
+          echo "target=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v3.0.2
         with:
           name: "kTool ${{ needs.prepare.outputs.tag }} — iOS IPA Installer & Signer"
           tag_name: "${{ needs.prepare.outputs.tag }}"
+          target_commitish: ${{ steps.bump.outputs.target || github.sha }}
           body_path: release-notes.md
           files: upload/*
           generate_release_notes: true
