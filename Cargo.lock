@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "decompress"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "ar",
  "bzip2 0.6.1",
@@ -4175,7 +4175,7 @@ dependencies = [
 
 [[package]]
 name = "ktool"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "auto-launcher",
  "base64 0.22.1",
@@ -4217,7 +4217,7 @@ dependencies = [
 
 [[package]]
 name = "ktool-cli"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4238,7 +4238,7 @@ dependencies = [
 
 [[package]]
 name = "ktool_core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -4278,11 +4278,11 @@ dependencies = [
 
 [[package]]
 name = "ktool_gestalt"
-version = "2.0.0"
+version = "2.0.1"
 
 [[package]]
 name = "ktool_store"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "ktool_core",
@@ -4296,7 +4296,7 @@ dependencies = [
 
 [[package]]
 name = "ktool_utils"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "decompress",
  "flate2",
@@ -5450,7 +5450,7 @@ dependencies = [
 
 [[package]]
 name = "omnisette"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "android-loader",
  "anyhow",
