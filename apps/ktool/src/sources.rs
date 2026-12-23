@@ -19,22 +19,10 @@ const PACKAGE_LIMIT: u64 = 8 * 1024 * 1024 * 1024;
 /// (all 100% HTTPS, real `iconURL`s and descriptions, zero cracked commercial App Store apps).
 /// Users can add, edit, disable, remove, or restore any custom source inside Settings → Sources.
 pub const DEFAULT_SOURCES: &[(&str, &str)] = &[
-    (
-        "Kevin's Sideload Source",
-        "https://raw.githubusercontent.com/KB01111/Sideload-Sources/main/source.json",
-    ),
-    (
-        "Quantum Source",
-        "https://quarksources.github.io/quantumsource.json",
-    ),
-    (
-        "SideStore Team Picks",
-        "https://community-apps.sidestore.io/sidecommunity.json",
-    ),
-    (
-        "AltStore Complete",
-        "https://quarksources.github.io/altstore-complete.json",
-    ),
+      (
+        "AppTester",
+        "https://repository.apptesters.org/apps.json"
+    )
 ];
 
 #[derive(Debug, Clone, PartialEq)]
