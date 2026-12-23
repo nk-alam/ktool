@@ -348,7 +348,7 @@ impl AppStoreScreen {
         let mut body = column![].spacing(appearance::SPACE_L);
 
         if let Some(download) = &self.download {
-            body = body.push(self.view_download(download));
+            body = body.push(self.view_download(download, spin_angle));
         }
 
         if let Some(error) = &self.error {
@@ -409,7 +409,7 @@ impl AppStoreScreen {
         {
             return stack![
                 page,
-                self.view_details_modal(item.app, item.entry, item.key.clone())
+                self.view_details_modal(item.app, item.entry, item.key.clone(), spin_angle)
             ]
             .into();
         }
@@ -447,7 +447,11 @@ impl AppStoreScreen {
         )
     }
 
-    fn view_download<'a>(&'a self, download: &'a ActiveDownload) -> Element<'a, Message> {
+    fn view_download<'a>(
+        &'a self,
+        download: &'a ActiveDownload,
+        spin_angle: f32,
+    ) -> Element<'a, Message> {
         let title = match download.percent {
             Some(percent) => format!("Downloading {} · {percent}%", download.name),
             None => format!("Downloading {}…", download.name),
@@ -455,7 +459,12 @@ impl AppStoreScreen {
         components::card(
             column![
                 row![
-                    appearance::svg_icon_themed(Icon::Download, 16.0, appearance::primary_text),
+                    appearance::svg_icon_spin(
+                        Icon::Loader,
+                        16.0,
+                        spin_angle,
+                        appearance::primary_text,
+                    ),
                     text(title)
                         .font(appearance::bold_font())
                         .size(appearance::FONT_BODY)
@@ -669,7 +678,13 @@ impl AppStoreScreen {
             .into_iter()
             .take(MAX_CARDS)
             .map(|item| {
-                self.view_app_card(item.app, item.entry, item.key.clone(), item.repo_count)
+                self.view_app_card(
+                    item.app,
+                    item.entry,
+                    item.key.clone(),
+                    item.repo_count,
+                    spin_angle,
+                )
             })
             .collect();
 
@@ -707,7 +722,12 @@ impl AppStoreScreen {
         grid.into()
     }
 
-    fn render_app_icon<'a>(&'a self, app: &'a SourceApp, size: f32) -> Element<'a, Message> {
+    fn render_app_icon<'a>(
+        &'a self,
+        app: &'a SourceApp,
+        size: f32,
+        spin_angle: f32,
+    ) -> Element<'a, Message> {
         if let Some(url) = &app.icon_url
             && let Some(Some(handle)) = self.icons.get(url)
         {
@@ -718,6 +738,30 @@ impl AppStoreScreen {
                 .into();
         }
         let bg = icon_cache::fallback_color(&app.name);
+        if app
+            .icon_url
+            .as_ref()
+            .is_some_and(|url| self.icons_in_flight.contains(url))
+        {
+            return container(appearance::svg_icon_spin(
+                Icon::Loader,
+                size * 0.4,
+                spin_angle,
+                |_theme| Color::WHITE,
+            ))
+            .width(Length::Fixed(size))
+            .height(Length::Fixed(size))
+            .center(Length::Fixed(size))
+            .style(move |_theme: &Theme| container::Style {
+                background: Some(iced::Background::Color(bg)),
+                border: iced::Border {
+                    radius: (size * 0.22).into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .into();
+        }
         let mono = icon_cache::monogram(&app.name);
         container(
             text(mono)
@@ -747,6 +791,7 @@ impl AppStoreScreen {
         entry: &'a RepoEntry,
         item_key: String,
         repo_count: usize,
+        spin_angle: f32,
     ) -> Element<'a, Message> {
         let selected_version = self.selected_versions.get(&item_key);
         let chosen_download = if !app.versions.is_empty() {
@@ -769,7 +814,7 @@ impl AppStoreScreen {
 
         let header_btn = button(
             row![
-                self.render_app_icon(app, 48.0),
+                self.render_app_icon(app, 48.0, spin_angle),
                 column![
                     text(short_label(&app.name, 22))
                         .font(appearance::bold_font())
@@ -932,6 +977,7 @@ impl AppStoreScreen {
         app: &'a SourceApp,
         entry: &'a RepoEntry,
         item_key: String,
+        spin_angle: f32,
     ) -> Element<'a, Message> {
         let selected_version = self.selected_versions.get(&item_key);
         let chosen_download = if !app.versions.is_empty() {
@@ -945,7 +991,7 @@ impl AppStoreScreen {
         };
 
         let header = row![
-            self.render_app_icon(app, 64.0),
+            self.render_app_icon(app, 64.0, spin_angle),
             column![
                 text(app.name.clone())
                     .font(appearance::bold_font())

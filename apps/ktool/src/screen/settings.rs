@@ -1486,7 +1486,7 @@ impl SettingsScreen {
                 ))
                 .width(iced::Length::FillPortion(1)),
                 container(components::field(
-                    "HTTPS Source URL (AltStore / SideStore / KSign JSON)".to_string(),
+                    "HTTPS Source URL (AltStore / SideStore / KSign / compatible JSON)".to_string(),
                     None,
                     text_input("https://example.com/apps.json", &self.draft_source_url)
                         .on_input(Message::SourceUrlChanged)

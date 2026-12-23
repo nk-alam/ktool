@@ -93,14 +93,18 @@ struct RawSource {
 struct RawApp {
     name: String,
     bundle_identifier: Option<String>,
+    #[serde(rename = "bundleID")]
+    bundle_id: Option<String>,
     developer_name: Option<String>,
     subtitle: Option<String>,
     localized_description: Option<String>,
     #[serde(default)]
     description: Option<String>,
     category: Option<String>,
-    #[serde(rename = "iconURL", alias = "icon")]
+    #[serde(rename = "iconURL")]
     icon_url: Option<String>,
+    #[serde(rename = "icon")]
+    legacy_icon_url: Option<String>,
     tint_color: Option<String>,
     #[serde(default, rename = "screenshotURLs")]
     screenshot_urls: Vec<String>,
@@ -116,8 +120,12 @@ struct RawVersion {
     version: Option<String>,
     #[serde(alias = "versionDate")]
     date: Option<String>,
+    #[serde(rename = "fullDate")]
+    full_date: Option<String>,
     #[serde(rename = "downloadURL", alias = "download_url")]
     download_url: Option<String>,
+    #[serde(rename = "down")]
+    down_url: Option<String>,
     #[serde(alias = "versionDescription")]
     localized_description: Option<String>,
     size: Option<Value>,
@@ -245,10 +253,17 @@ fn parse_app(value: Value) -> Option<SourceApp> {
         .versions
         .into_iter()
         .filter_map(|v| {
-            let url = v.download_url?;
+            let url = v
+                .download_url
+                .filter(|url| !url.trim().is_empty())
+                .or(v.down_url)?;
             Some(SourceVersion {
                 version: v.version.unwrap_or_else(|| "Latest".to_string()),
-                date: v.date.filter(|s| !s.trim().is_empty()),
+                date: v
+                    .date
+                    .filter(|date| !date.trim().is_empty())
+                    .or(v.full_date)
+                    .filter(|s| !s.trim().is_empty()),
                 size: parse_size(v.size),
                 description: v.localized_description.filter(|s| !s.trim().is_empty()),
                 download: Download {
@@ -271,13 +286,21 @@ fn parse_app(value: Value) -> Option<SourceApp> {
         } else {
             (
                 app.latest.version,
-                app.latest.date.filter(|s| !s.trim().is_empty()),
+                app.latest
+                    .date
+                    .filter(|date| !date.trim().is_empty())
+                    .or(app.latest.full_date)
+                    .filter(|s| !s.trim().is_empty()),
                 app.latest
                     .localized_description
                     .filter(|s| !s.trim().is_empty()),
                 parse_size(app.latest.size),
                 Download {
-                    url: app.latest.download_url?,
+                    url: app
+                        .latest
+                        .download_url
+                        .filter(|url| !url.trim().is_empty())
+                        .or(app.latest.down_url)?,
                     sha256: app.latest.sha256.filter(|hash| !hash.is_empty()),
                 },
             )
@@ -297,12 +320,16 @@ fn parse_app(value: Value) -> Option<SourceApp> {
 
     Some(SourceApp {
         name: app.name,
-        bundle_identifier: app.bundle_identifier.filter(|s| !s.trim().is_empty()),
+        bundle_identifier: app
+            .bundle_identifier
+            .filter(|id| !id.trim().is_empty())
+            .or(app.bundle_id)
+            .filter(|s| !s.trim().is_empty()),
         developer: app.developer_name.filter(|s| !s.trim().is_empty()),
         subtitle: app.subtitle.filter(|s| !s.trim().is_empty()),
         description,
         category: app.category.filter(|s| !s.trim().is_empty()),
-        icon_url: clean_https_url(app.icon_url),
+        icon_url: clean_https_url(app.icon_url).or_else(|| clean_https_url(app.legacy_icon_url)),
         tint_color: app.tint_color.filter(|s| !s.trim().is_empty()),
         screenshot_urls,
         version: latest_version,
@@ -417,6 +444,87 @@ mod tests {
         );
         assert_eq!(source.apps[1].name, "Old");
         assert_eq!(source.apps[1].size, Some(42));
+    }
+
+    #[test]
+    fn reads_app_store_metadata_and_icon_urls() {
+        let source = parse(
+            "https://example.com",
+            br#"{
+                "name": "Example Repository",
+                "apps": [{
+                    "name": "Example App",
+                    "bundleIdentifier": "org.example.app",
+                    "version": "2.4.1",
+                    "versionDate": "2026-12-23",
+                    "downloadURL": "https://example.com/example.ipa",
+                    "localizedDescription": "An example app description.",
+                    "iconURL": "https://example.com/icon.png"
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        let app = &source.apps[0];
+        assert_eq!(app.bundle_identifier.as_deref(), Some("org.example.app"));
+        assert_eq!(
+            app.description.as_deref(),
+            Some("An example app description.")
+        );
+        assert_eq!(
+            app.icon_url.as_deref(),
+            Some("https://example.com/icon.png")
+        );
+        assert_eq!(app.version.as_deref(), Some("2.4.1"));
+    }
+
+    #[test]
+    fn reads_alternate_app_repository_fields() {
+        let source = parse(
+            "https://example.com/apps.json",
+            br#"{
+                "name": "Demo",
+                "sourceURL": "https://repository.demo.org/",
+                "apps": [{
+                    "name": "Demo App",
+                    "bundleIdentifier": "org.demo.app",
+                    "bundleID": "org.demo.app",
+                    "versionDate": "2026-12-23",
+                    "fullDate": "20261223212013",
+                    "down": "https://example.com/demo.ipa",
+                    "downloadURL": "https://example.com/demo-latest.ipa",
+                    "size": 42,
+                    "icon": "https://example.com/icon.png",
+                    "iconURL": "https://example.com/icon-latest.png"
+                }, {
+                    "name": "Legacy Fields",
+                    "bundleID": "org.demo.legacy",
+                    "fullDate": "20261223212013",
+                    "down": "https://example.com/legacy.ipa",
+                    "icon": "https://example.com/legacy.png"
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(source.apps.len(), 2);
+        let app = &source.apps[0];
+        assert_eq!(app.bundle_identifier.as_deref(), Some("org.demo.app"));
+        assert_eq!(app.version_date.as_deref(), Some("2026-12-23"));
+        assert_eq!(app.download.url, "https://example.com/demo-latest.ipa");
+        assert_eq!(app.size, Some(42));
+        assert_eq!(
+            app.icon_url.as_deref(),
+            Some("https://example.com/icon-latest.png")
+        );
+        let legacy = &source.apps[1];
+        assert_eq!(legacy.bundle_identifier.as_deref(), Some("org.demo.legacy"));
+        assert_eq!(legacy.version_date.as_deref(), Some("20261223212013"));
+        assert_eq!(legacy.download.url, "https://example.com/legacy.ipa");
+        assert_eq!(
+            legacy.icon_url.as_deref(),
+            Some("https://example.com/legacy.png")
+        );
     }
 
     #[test]

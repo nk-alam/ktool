@@ -548,7 +548,17 @@ jobs:
           VER="${{ needs.prepare.outputs.version }}"
           BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
           {
-            echo "## Downloads — kTool ${TAG} (IPA Installer)"
+            echo "## kTool ${TAG} — Cross-platform iOS IPA installer and signer"
+            echo ""
+            echo "kTool is an open-source desktop IPA installer and sideloading tool for Linux, macOS, and Windows. Sign and install iOS apps with an Apple ID, an App Store Connect API key, or an offline certificate, and manage connected devices from the native GUI or command-line interface."
+            echo ""
+            echo "### What's included"
+            echo "- Native desktop app and CLI for Linux, macOS, and Windows."
+            echo "- iOS IPA signing with Apple ID, App Store Connect API, or offline certificate workflows."
+            echo "- Device installation, app management, and configurable HTTPS app catalog sources."
+            echo "- Checksums and GitHub build provenance for release verification."
+            echo ""
+            echo "### Downloads"
             echo ""
             echo "| Platform | Package | Architecture | Format |"
             echo "| --- | --- | --- | --- |"
@@ -567,12 +577,14 @@ jobs:
             echo "| **Windows (Portable)** | [\`kTool-windows-x86_64-portable.exe\`](${BASE}/kTool-windows-x86_64-portable.exe) · [\`zip\`](${BASE}/kTool-windows-x86_64.zip) | x64 | \`.exe\` / \`.zip\` |"
             echo "| **Checksums** | [\`SHA256SUMS.txt\`](${BASE}/SHA256SUMS.txt) | All | SHA-256 |"
             echo ""
-            echo "### Quick Install"
+            echo "### Quick install"
             echo "- **Debian / Ubuntu:** \`sudo apt install ./kTool_${VER}_amd64.deb\`"
             echo "- **Fedora / RHEL:** \`sudo dnf install ./ktool-${VER}-1.x86_64.rpm\`"
             echo "- **Arch Linux:** \`sudo pacman -U ./ktool-${VER}-1-x86_64.pkg.tar.zst\`"
             echo "- **Linux USB support:** \`sudo systemctl enable --now usbmuxd\`"
             echo "- **macOS (ad-hoc signed):** Right-click \`kTool.app\` → **Open** on first launch."
+            echo ""
+            echo "For signing requirements, setup instructions, and troubleshooting, see the [README](https://github.com/${{ github.repository }}#readme). Verify downloaded files with \`SHA256SUMS.txt\` before installing."
             echo ""
             echo "---"
           } > release-notes.md
@@ -586,7 +598,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v3.0.2
         with:
-          name: "kTool ${{ needs.prepare.outputs.tag }}"
+          name: "kTool ${{ needs.prepare.outputs.tag }} — iOS IPA Installer & Signer"
           tag_name: "${{ needs.prepare.outputs.tag }}"
           body_path: release-notes.md
           files: upload/*
