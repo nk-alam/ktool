@@ -2779,7 +2779,7 @@ impl Impactor {
         #[cfg(target_os = "macos")]
         let base: Element<'_, Message> = stack![
             base,
-            mouse_area(container(text("")).width(Fill).height(SIDEBAR_TOP_INSET))
+            iced::widget::mouse_area(container(text("")).width(Fill).height(SIDEBAR_TOP_INSET))
                 .on_double_click(Message::ToggleMaximize(window_id)),
         ]
         .width(Fill)
