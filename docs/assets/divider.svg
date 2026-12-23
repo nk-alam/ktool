@@ -1,18 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 12" width="1200" height="12" aria-hidden="true">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 10" width="1200" height="10" aria-hidden="true">
   <defs>
-    <linearGradient id="divBase" x1="0%" y1="0%" x2="100%" y2="0%">
+    <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1200" y2="0">
       <stop offset="0%" stop-color="#1e293b" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#334155" stop-opacity="0.8"/>
+      <stop offset="50%" stop-color="#334155" stop-opacity="0.75"/>
       <stop offset="100%" stop-color="#1e293b" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="divGlow" x1="0%" y1="0%" x2="100%" y2="0%">
+    <linearGradient id="pL" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#2563eb" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.95"/>
-      <stop offset="100%" stop-color="#818cf8" stop-opacity="0"/>
+      <stop offset="70%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="pR" x1="100%" y1="0%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0"/>
+      <stop offset="70%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.85"/>
     </linearGradient>
   </defs>
-  <rect x="0" y="5" width="1200" height="2" rx="1" fill="url(#divBase)"/>
-  <rect x="-260" y="5" width="260" height="2" rx="1" fill="url(#divGlow)">
-    <animate attributeName="x" from="-260" to="1200" dur="5.2s" repeatCount="indefinite"/>
+  <rect x="0" y="4" width="1200" height="2" rx="1" fill="url(#base)"/>
+  <rect x="-220" y="4" width="220" height="2" rx="1" fill="url(#pL)">
+    <animate attributeName="x" from="-220" to="1200" dur="4.6s" repeatCount="indefinite"/>
+  </rect>
+  <rect x="1200" y="4" width="220" height="2" rx="1" fill="url(#pR)" opacity="0.8">
+    <animate attributeName="x" from="1200" to="-220" dur="5.8s" repeatCount="indefinite"/>
   </rect>
 </svg>

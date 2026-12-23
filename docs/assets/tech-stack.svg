@@ -1,91 +1,100 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 330" width="1200" height="330" role="img" aria-label="kTool Tech Stack — Rust 2024, iced 0.14, wgpu 27, tokio, idevice, apple-codesign, omnisette, keyring">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="kTool Rust 2024 Tech Stack">
   <defs>
     <linearGradient id="tsBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#090e1a"/>
-      <stop offset="100%" stop-color="#0d1527"/>
+      <stop offset="0%" stop-color="#070c18"/>
+      <stop offset="100%" stop-color="#0c1426"/>
     </linearGradient>
-    <linearGradient id="topBar" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#3b82f6"/>
-      <stop offset="33%" stop-color="#38bdf8"/>
-      <stop offset="66%" stop-color="#818cf8"/>
-      <stop offset="100%" stop-color="#34d399"/>
+    <linearGradient id="tsSweep" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
     </linearGradient>
     <style>
       .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif; }
       .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-      @keyframes dotPulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
-      .d1 { animation: dotPulse 2.4s ease-in-out infinite; }
-      .d2 { animation: dotPulse 2.4s ease-in-out 0.6s infinite; }
-      .d3 { animation: dotPulse 2.4s ease-in-out 1.2s infinite; }
-      .d4 { animation: dotPulse 2.4s ease-in-out 1.8s infinite; }
+      @keyframes pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+      .d1 { animation: pulse 2.6s ease-in-out 0s infinite; }
+      .d2 { animation: pulse 2.6s ease-in-out 0.65s infinite; }
+      .d3 { animation: pulse 2.6s ease-in-out 1.3s infinite; }
+      .d4 { animation: pulse 2.6s ease-in-out 1.95s infinite; }
     </style>
+    <clipPath id="tsClip"><rect width="1200" height="320" rx="18"/></clipPath>
   </defs>
 
-  <rect width="1200" height="330" rx="18" fill="url(#tsBg)" stroke="#1e293b" stroke-width="1.2"/>
-  <rect x="34" y="0" width="1132" height="3" rx="1.5" fill="url(#topBar)" opacity="0.8"/>
+  <g clip-path="url(#tsClip)">
+    <rect width="1200" height="320" rx="18" fill="url(#tsBg)"/>
+    <rect x="-320" y="0" width="320" height="3" fill="url(#tsSweep)">
+      <animate attributeName="x" from="-320" to="1220" dur="6.2s" repeatCount="indefinite"/>
+    </rect>
 
-  <text class="mono" x="34" y="34" font-size="11.5" font-weight="600" fill="#818cf8" letter-spacing="1.2">MODERN RUST 2024 ARCHITECTURE</text>
-  <text class="sans" x="34" y="57" font-size="19" font-weight="700" fill="#f1f5f9">Tech Stack &amp; Core Crates</text>
+    <text class="mono" x="34" y="34" font-size="11" font-weight="600" fill="#818cf8" letter-spacing="1.4">RUST EDITION 2024 ARCHITECTURE</text>
+    <text class="sans" x="34" y="57" font-size="19" font-weight="700" fill="#f8fafc">Core Stack &amp; Verified Crates</text>
 
-  <!-- Column 1: UI & Experience -->
-  <g transform="translate(34, 80)">
-    <rect width="268" height="218" rx="14" fill="#10192e" stroke="#1e3a8a" stroke-width="1.1"/>
-    <circle class="d1" cx="24" cy="26" r="4.5" fill="#60a5fa"/>
-    <text class="sans" x="38" y="31" font-size="14" font-weight="700" fill="#93c5fd">UI &amp; Experience</text>
-    <line x1="18" y1="46" x2="250" y2="46" stroke="#1e293b"/>
-    <g class="sans" font-size="13" fill="#e2e8f0">
-      <text x="18" y="74" font-weight="600">iced 0.14</text><text class="mono" x="250" y="74" text-anchor="end" font-size="11" fill="#60a5fa">GUI + SVG</text>
-      <text x="18" y="103" font-weight="600">wgpu 27.0</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">GPU render</text>
-      <text x="18" y="132" font-weight="600">tiny-skia 0.11</text><text class="mono" x="250" y="132" text-anchor="end" font-size="11" fill="#64748b">2D icons</text>
-      <text x="18" y="161" font-weight="600">Lucide SVGs</text><text class="mono" x="250" y="161" text-anchor="end" font-size="11" fill="#64748b">Vector UI</text>
-      <text x="18" y="190" font-weight="600">rust-i18n 4.2</text><text class="mono" x="250" y="190" text-anchor="end" font-size="11" fill="#60a5fa">15 locales</text>
+    <!-- Col 1 -->
+    <g transform="translate(34, 78)">
+      <rect width="268" height="208" rx="14" fill="#0f182c" stroke="#1e3a8a" stroke-width="1.1"/>
+      <rect x="20" y="0" width="228" height="3" rx="1.5" fill="#60a5fa" opacity="0.7"/>
+      <circle class="d1" cx="22" cy="27" r="4" fill="#60a5fa"/>
+      <text class="sans" x="36" y="32" font-size="14" font-weight="700" fill="#93c5fd">UI &amp; Graphics</text>
+      <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
+      <g class="sans" font-size="13" fill="#e2e8f0">
+        <text x="18" y="75" font-weight="600">iced 0.14</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#60a5fa">GUI + SVG</text>
+        <text x="18" y="103" font-weight="600">wgpu 27.0</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">GPU render</text>
+        <text x="18" y="131" font-weight="600">tiny-skia 0.11</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">2D canvas</text>
+        <text x="18" y="159" font-weight="600">Lucide SVGs</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">Vector UI</text>
+        <text x="18" y="187" font-weight="600">rust-i18n 4.2</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#60a5fa">15 locales</text>
+      </g>
     </g>
-  </g>
 
-  <!-- Column 2: iOS & Code Signing -->
-  <g transform="translate(322, 80)">
-    <rect width="268" height="218" rx="14" fill="#10192e" stroke="#312e81" stroke-width="1.1"/>
-    <circle class="d2" cx="24" cy="26" r="4.5" fill="#a78bfa"/>
-    <text class="sans" x="38" y="31" font-size="14" font-weight="700" fill="#c4b5fd">iOS &amp; Signing</text>
-    <line x1="18" y1="46" x2="250" y2="46" stroke="#1e293b"/>
-    <g class="sans" font-size="13" fill="#e2e8f0">
-      <text x="18" y="74" font-weight="600">idevice</text><text class="mono" x="250" y="74" text-anchor="end" font-size="11" fill="#a78bfa">USB / Wi-Fi</text>
-      <text x="18" y="103" font-weight="600">apple-codesign</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">v0.29 fork</text>
-      <text x="18" y="132" font-weight="600">omnisette</text><text class="mono" x="250" y="132" text-anchor="end" font-size="11" fill="#64748b">Anisette v3</text>
-      <text x="18" y="161" font-weight="600">goblin 0.9</text><text class="mono" x="250" y="161" text-anchor="end" font-size="11" fill="#64748b">Mach-O</text>
-      <text x="18" y="190" font-weight="600">plist 1.8 / zip 8.6</text><text class="mono" x="250" y="190" text-anchor="end" font-size="11" fill="#a78bfa">IPA pkg</text>
+    <!-- Col 2 -->
+    <g transform="translate(322, 78)">
+      <rect width="268" height="208" rx="14" fill="#0f182c" stroke="#312e81" stroke-width="1.1"/>
+      <rect x="20" y="0" width="228" height="3" rx="1.5" fill="#a78bfa" opacity="0.7"/>
+      <circle class="d2" cx="22" cy="27" r="4" fill="#a78bfa"/>
+      <text class="sans" x="36" y="32" font-size="14" font-weight="700" fill="#c4b5fd">iOS &amp; Signing</text>
+      <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
+      <g class="sans" font-size="13" fill="#e2e8f0">
+        <text x="18" y="75" font-weight="600">idevice</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#a78bfa">USB / Wi-Fi</text>
+        <text x="18" y="103" font-weight="600">apple-codesign</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">v0.29 fork</text>
+        <text x="18" y="131" font-weight="600">omnisette</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">Anisette v3</text>
+        <text x="18" y="159" font-weight="600">goblin 0.9</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">Mach-O</text>
+        <text x="18" y="187" font-weight="600">plist 1.8 / zip 8.6</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#a78bfa">IPA pkg</text>
+      </g>
     </g>
-  </g>
 
-  <!-- Column 3: Crypto, Auth & Networking -->
-  <g transform="translate(610, 80)">
-    <rect width="268" height="218" rx="14" fill="#10192e" stroke="#0c4a6e" stroke-width="1.1"/>
-    <circle class="d3" cx="24" cy="26" r="4.5" fill="#38bdf8"/>
-    <text class="sans" x="38" y="31" font-size="14" font-weight="700" fill="#7dd3fc">Security &amp; Async</text>
-    <line x1="18" y1="46" x2="250" y2="46" stroke="#1e293b"/>
-    <g class="sans" font-size="13" fill="#e2e8f0">
-      <text x="18" y="74" font-weight="600">tokio 1.43</text><text class="mono" x="250" y="74" text-anchor="end" font-size="11" fill="#38bdf8">multi-rt</text>
-      <text x="18" y="103" font-weight="600">reqwest 0.13</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">rustls 0.23</text>
-      <text x="18" y="132" font-weight="600">keyring 3.6</text><text class="mono" x="250" y="132" text-anchor="end" font-size="11" fill="#64748b">OS secrets</text>
-      <text x="18" y="161" font-weight="600">rsa 0.9 / p256 0.13</text><text class="mono" x="250" y="161" text-anchor="end" font-size="11" fill="#64748b">CSR / JWT</text>
-      <text x="18" y="190" font-weight="600">rcgen / p12-keystore</text><text class="mono" x="250" y="190" text-anchor="end" font-size="11" fill="#38bdf8">Pure Rust</text>
+    <!-- Col 3 -->
+    <g transform="translate(610, 78)">
+      <rect width="268" height="208" rx="14" fill="#0f182c" stroke="#0c4a6e" stroke-width="1.1"/>
+      <rect x="20" y="0" width="228" height="3" rx="1.5" fill="#38bdf8" opacity="0.7"/>
+      <circle class="d3" cx="22" cy="27" r="4" fill="#38bdf8"/>
+      <text class="sans" x="36" y="32" font-size="14" font-weight="700" fill="#7dd3fc">Security &amp; Async</text>
+      <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
+      <g class="sans" font-size="13" fill="#e2e8f0">
+        <text x="18" y="75" font-weight="600">tokio 1.43</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#38bdf8">multi-rt</text>
+        <text x="18" y="103" font-weight="600">reqwest 0.13</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">rustls 0.23</text>
+        <text x="18" y="131" font-weight="600">keyring 3.6</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">OS secrets</text>
+        <text x="18" y="159" font-weight="600">rsa 0.9 / p256 0.13</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">CSR / JWT</text>
+        <text x="18" y="187" font-weight="600">rcgen / p12-keystore</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#38bdf8">Pure Rust</text>
+      </g>
     </g>
-  </g>
 
-  <!-- Column 4: CLI & Release Pipeline -->
-  <g transform="translate(898, 80)">
-    <rect width="268" height="218" rx="14" fill="#10192e" stroke="#065f46" stroke-width="1.1"/>
-    <circle class="d4" cx="24" cy="26" r="4.5" fill="#34d399"/>
-    <text class="sans" x="38" y="31" font-size="14" font-weight="700" fill="#6ee7b7">CLI &amp; Release CI</text>
-    <line x1="18" y1="46" x2="250" y2="46" stroke="#1e293b"/>
-    <g class="sans" font-size="13" fill="#e2e8f0">
-      <text x="18" y="74" font-weight="600">clap 4.5</text><text class="mono" x="250" y="74" text-anchor="end" font-size="11" fill="#34d399">ktool-cli</text>
-      <text x="18" y="103" font-weight="600">tray-icon / rfd</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">Desktop API</text>
-      <text x="18" y="132" font-weight="600">nFPM 2.49 / NSIS</text><text class="mono" x="250" y="132" text-anchor="end" font-size="11" fill="#64748b">deb/rpm/exe</text>
-      <text x="18" y="161" font-weight="600">create-dmg</text><text class="mono" x="250" y="161" text-anchor="end" font-size="11" fill="#64748b">macOS universal</text>
-      <text x="18" y="190" font-weight="600">SLSA Attestation</text><text class="mono" x="250" y="190" text-anchor="end" font-size="11" fill="#34d399">SHA-256</text>
+    <!-- Col 4 -->
+    <g transform="translate(898, 78)">
+      <rect width="268" height="208" rx="14" fill="#0f182c" stroke="#065f46" stroke-width="1.1"/>
+      <rect x="20" y="0" width="228" height="3" rx="1.5" fill="#34d399" opacity="0.7"/>
+      <circle class="d4" cx="22" cy="27" r="4" fill="#34d399"/>
+      <text class="sans" x="36" y="32" font-size="14" font-weight="700" fill="#6ee7b7">CLI &amp; Release</text>
+      <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
+      <g class="sans" font-size="13" fill="#e2e8f0">
+        <text x="18" y="75" font-weight="600">clap 4.5</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#34d399">ktool-cli</text>
+        <text x="18" y="103" font-weight="600">tray-icon / rfd</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">Desktop API</text>
+        <text x="18" y="131" font-weight="600">nFPM 2.49 / NSIS</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">deb/rpm/exe</text>
+        <text x="18" y="159" font-weight="600">create-dmg</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">macOS dmg</text>
+        <text x="18" y="187" font-weight="600">SLSA Attestation</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#34d399">SHA-256</text>
+      </g>
     </g>
-  </g>
 
-  <text class="mono" x="600" y="316" text-anchor="middle" font-size="11" fill="#64748b">Zero telemetry · Zero Electron · Native GPU rendering · MIT Licensed</text>
+    <text class="mono" x="600" y="305" text-anchor="middle" font-size="11" fill="#64748b">Zero Electron · Zero telemetry · Native GPU rendering · MIT Licensed</text>
+  </g>
+  <rect x="0.6" y="0.6" width="1198.8" height="318.8" rx="17.4" fill="none" stroke="#1e293b" stroke-width="1.2"/>
 </svg>
