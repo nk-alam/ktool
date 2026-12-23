@@ -5,7 +5,7 @@ use rust_i18n::t;
 use crate::appearance;
 use crate::defaults::get_data_path;
 use crate::screen::components;
-use crate::screen::developer::{self, DeveloperTools};
+use crate::screen::device_tools::{self, DeveloperTools};
 use crate::screen::sensitive_text::{Mask, sensitive_text};
 use crate::subscriptions::run_in_background;
 use ktool_utils::{Device, InstalledApp, SignerAppReal};
@@ -49,7 +49,7 @@ pub enum Message {
     /// The root asks for confirmation first.
     Uninstall(Device, InstalledApp),
     /// For the device with this UDID.
-    Developer(String, developer::Message),
+    Developer(String, device_tools::Message),
 }
 
 #[derive(Debug, Clone)]
@@ -608,7 +608,7 @@ impl UtilitiesScreen {
                     let jit = app.debuggable.then(|| {
                         let enable = Message::Developer(
                             device.udid.clone(),
-                            developer::Message::EnableJit(app.clone()),
+                            device_tools::Message::EnableJit(app.clone()),
                         );
                         button(text(t!("dev_jit")))
                             .on_press_maybe(can_enable_jit.then_some(enable))

@@ -7,7 +7,7 @@ use tray_icon::{TrayIconEvent, menu::MenuEvent};
 
 use crate::{
     defaults::get_data_path,
-    screen::{Message, general},
+    screen::{Message, install},
 };
 use ktool_utils::{Bundle, Device, PlistInfoTrait};
 
@@ -309,12 +309,12 @@ pub(crate) fn file_hover_subscription() -> Subscription<Message> {
     
 
     window::events().filter_map(|(_id, event)| match event {
-        window::Event::FileHovered(_) => Some(Message::MainScreen(general::Message::FilesHovered)),
+        window::Event::FileHovered(_) => Some(Message::MainScreen(install::Message::FilesHovered)),
         window::Event::FilesHoveredLeft => {
-            Some(Message::MainScreen(general::Message::FilesHoveredLeft))
+            Some(Message::MainScreen(install::Message::FilesHoveredLeft))
         }
         window::Event::FileDropped(path) => {
-            Some(Message::MainScreen(general::Message::FilesDropped(vec![
+            Some(Message::MainScreen(install::Message::FilesDropped(vec![
                 path,
             ])))
         }

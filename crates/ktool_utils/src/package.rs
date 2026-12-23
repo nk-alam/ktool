@@ -20,7 +20,7 @@ pub struct Package {
 impl Package {
     pub fn new(package_file: PathBuf) -> Result<Self, Error> {
         let stage_dir = env::temp_dir().join(format!(
-            "plume_stage_{:08}",
+            "ktool_stage_{:08}",
             Uuid::new_v4().to_string().to_uppercase()
         ));
 
@@ -211,9 +211,11 @@ impl Package {
 }
 
 /// Whether temporary package files are deleted once they are no longer needed. They are,
-/// unless `PLUME_DELETE_AFTER_FINISHED` is set to 0, false, no or off.
+/// unless `KTOOL_DELETE_AFTER_FINISHED` (or legacy `PLUME_DELETE_AFTER_FINISHED`) is set to 0, false, no or off.
 pub fn delete_after_finished() -> bool {
-    is_enabled(env::var("PLUME_DELETE_AFTER_FINISHED").ok().as_deref())
+    let val = env::var("KTOOL_DELETE_AFTER_FINISHED")
+        .or_else(|_| env::var("PLUME_DELETE_AFTER_FINISHED"));
+    is_enabled(val.ok().as_deref())
 }
 
 fn is_enabled(value: Option<&str>) -> bool {

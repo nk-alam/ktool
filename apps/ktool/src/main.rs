@@ -14,6 +14,7 @@ mod certificate_reset;
 mod defaults;
 mod developer_image;
 mod http;
+mod icon_cache;
 mod macos_app;
 mod refresh;
 mod relaunch;

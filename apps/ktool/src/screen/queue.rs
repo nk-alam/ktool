@@ -197,10 +197,10 @@ impl QueueScreen {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::AddFiles => {
-                return Task::perform(super::general::pick_packages(), Message::FilesPicked);
+                return Task::perform(super::install::pick_packages(), Message::FilesPicked);
             }
             Message::FilesPicked(files) if !files.is_empty() => {
-                return super::general::load_packages(files, Message::PackagesLoaded);
+                return super::install::load_packages(files, Message::PackagesLoaded);
             }
             Message::ToggleDevice(udid, selected) => {
                 if selected {

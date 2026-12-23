@@ -773,24 +773,35 @@ impl SettingsScreen {
         .spacing(appearance::SPACE_S)
         .width(Fill);
 
-        let appearance_row = column![
-            text("Appearance")
-                .font(appearance::bold_font())
-                .size(appearance::FONT_BODY),
-            text("Choose System, Dark, or Light theme — WCAG AA verified contrast in every mode.")
-                .size(appearance::FONT_CAPTION)
-                .style(|t: &Theme| text::Style {
-                    color: Some(appearance::muted_text(t)),
+        let appearance_row = container(
+            column![
+                text("Appearance")
+                    .font(appearance::bold_font())
+                    .size(appearance::FONT_BODY),
+                text("Choose System, Dark, or Light theme — WCAG AA verified contrast in every mode.")
+                    .size(appearance::FONT_CAPTION)
+                    .style(|t: &Theme| text::Style {
+                        color: Some(appearance::muted_text(t)),
+                    }),
+                container(theme_cards).padding(iced::Padding {
+                    top: appearance::SPACE_XS,
+                    bottom: appearance::SPACE_S,
+                    ..iced::Padding::ZERO
                 }),
-            theme_cards,
-        ]
-        .spacing(appearance::SPACE_S);
+            ]
+            .spacing(appearance::SPACE_XS),
+        )
+        .width(Fill);
 
         let auto_start_row = components::list_row(
             None,
             t!("settings_launch_on_startup").to_string(),
             Some(t!("settings_app_helper").to_string()),
-            Some(checkbox(auto_start_enabled).on_toggle(Message::ToggleAutoStart).into()),
+            Some(
+                container(checkbox(auto_start_enabled).on_toggle(Message::ToggleAutoStart))
+                    .padding(iced::Padding::ZERO.horizontal(appearance::SPACE_XS))
+                    .into(),
+            ),
         );
 
         let language_row = components::list_row(
@@ -803,12 +814,12 @@ impl SettingsScreen {
         let shortcuts = components::section(
             "Keyboard Shortcuts".to_string(),
             components::card(components::list(vec![
-                shortcut_row("Install screen", "Ctrl / Cmd + 1"),
-                shortcut_row("Apps Store", "Ctrl / Cmd + 2"),
-                shortcut_row("My Apps", "Ctrl / Cmd + 3"),
-                shortcut_row("Device tools", "Ctrl / Cmd + 4"),
-                shortcut_row("Settings", "Ctrl / Cmd + 5  or  ,"),
-                shortcut_row("Open .ipa file", "Ctrl / Cmd + O"),
+                shortcut_row("Install screen", &["Ctrl / Cmd + 1"]),
+                shortcut_row("Apps Store", &["Ctrl / Cmd + 2"]),
+                shortcut_row("My Apps", &["Ctrl / Cmd + 3"]),
+                shortcut_row("Device tools", &["Ctrl / Cmd + 4"]),
+                shortcut_row("Settings", &["Ctrl / Cmd + 5", "Ctrl / Cmd + ,"]),
+                shortcut_row("Open .ipa file", &["Ctrl / Cmd + O"]),
             ])),
         );
 
@@ -1917,46 +1928,182 @@ fn theme_option_card<'a>(
     selected: bool,
     pref: ThemePreference,
 ) -> Element<'a, Message> {
-    let icon_el = if selected {
-        appearance::svg_icon_color(icon, 16.0, iced::Color::WHITE)
-    } else {
-        appearance::svg_icon_themed(icon, 16.0, appearance::muted_text)
+    let swatch: Element<'a, Message> = match pref {
+        ThemePreference::Dark => container(text(""))
+            .width(iced::Length::Fixed(24.0))
+            .height(iced::Length::Fixed(16.0))
+            .style(|_t: &Theme| container::Style {
+                background: Some(iced::Background::Color(iced::color!(0x090e1a))),
+                border: iced::Border {
+                    width: 1.0,
+                    color: iced::color!(0x334155),
+                    radius: 4.0.into(),
+                },
+                ..Default::default()
+            })
+            .into(),
+        ThemePreference::Light => container(text(""))
+            .width(iced::Length::Fixed(24.0))
+            .height(iced::Length::Fixed(16.0))
+            .style(|_t: &Theme| container::Style {
+                background: Some(iced::Background::Color(iced::color!(0xf8fafc))),
+                border: iced::Border {
+                    width: 1.0,
+                    color: iced::color!(0x94a3b8),
+                    radius: 4.0.into(),
+                },
+                ..Default::default()
+            })
+            .into(),
+        ThemePreference::System => row![
+            container(text(""))
+                .width(iced::Length::Fixed(12.0))
+                .height(iced::Length::Fixed(16.0))
+                .style(|_t: &Theme| container::Style {
+                    background: Some(iced::Background::Color(iced::color!(0x090e1a))),
+                    border: iced::Border {
+                        width: 1.0,
+                        color: iced::color!(0x334155),
+                        radius: iced::border::Radius {
+                            top_left: 4.0,
+                            bottom_left: 4.0,
+                            top_right: 0.0,
+                            bottom_right: 0.0,
+                        },
+                    },
+                    ..Default::default()
+                }),
+            container(text(""))
+                .width(iced::Length::Fixed(12.0))
+                .height(iced::Length::Fixed(16.0))
+                .style(|_t: &Theme| container::Style {
+                    background: Some(iced::Background::Color(iced::color!(0xf8fafc))),
+                    border: iced::Border {
+                        width: 1.0,
+                        color: iced::color!(0x94a3b8),
+                        radius: iced::border::Radius {
+                            top_left: 0.0,
+                            bottom_left: 0.0,
+                            top_right: 4.0,
+                            bottom_right: 4.0,
+                        },
+                    },
+                    ..Default::default()
+                }),
+        ]
+        .into(),
     };
+
+    let icon_el = appearance::svg_icon_themed(
+        icon,
+        15.0,
+        if selected {
+            appearance::primary_text
+        } else {
+            appearance::muted_text
+        },
+    );
+
     button(
-        row![icon_el, text(label).size(appearance::FONT_BODY)]
-            .spacing(appearance::SPACE_S)
-            .align_y(Alignment::Center),
+        row![
+            swatch,
+            icon_el,
+            text(label)
+                .font(if selected {
+                    appearance::bold_font()
+                } else {
+                    appearance::p_font()
+                })
+                .size(appearance::FONT_BODY)
+                .width(Fill),
+            if selected {
+                appearance::svg_icon_themed(
+                    appearance::Icon::Check,
+                    14.0,
+                    appearance::primary_text,
+                )
+                .into()
+            } else {
+                Element::from(container(text("")).width(iced::Length::Fixed(14.0)))
+            },
+        ]
+        .spacing(appearance::SPACE_S)
+        .align_y(Alignment::Center),
     )
     .width(Fill)
-    .padding([appearance::SPACE_S + 2.0, appearance::SPACE_M])
+    .padding([appearance::SPACE_M, appearance::SPACE_M])
     .on_press(Message::SelectTheme(pref))
-    .style(if selected {
-        appearance::p_button
-    } else {
-        appearance::s_button
+    .style(move |theme: &Theme, status: button::Status| {
+        let palette = theme.palette();
+        let (bg, border_c, width) = if selected {
+            (
+                palette.primary.scale_alpha(0.14),
+                appearance::primary_text(theme),
+                1.5,
+            )
+        } else if matches!(status, button::Status::Hovered) {
+            (
+                appearance::raised(theme, 0.07),
+                palette.text.scale_alpha(0.24),
+                1.0,
+            )
+        } else {
+            (
+                appearance::raised(theme, 0.03),
+                appearance::border_color(theme),
+                1.0,
+            )
+        };
+        button::Style {
+            background: Some(iced::Background::Color(bg)),
+            text_color: if selected {
+                appearance::primary_text(theme)
+            } else {
+                palette.text
+            },
+            border: iced::Border {
+                color: border_c,
+                width,
+                radius: appearance::RADIUS_M.into(),
+            },
+            ..Default::default()
+        }
     })
     .into()
 }
 
-fn shortcut_row<'a>(label: &'static str, keys: &'static str) -> Element<'a, Message> {
-    row![
-        text(label).size(appearance::FONT_BODY).width(Fill),
-        container(
-            text(keys)
-                .font(appearance::mono_font())
-                .size(appearance::FONT_CAPTION),
-        )
-        .padding([3, 8])
-        .style(|t: &Theme| container::Style {
-            background: Some(iced::Background::Color(appearance::raised(t, 0.06))),
-            border: iced::Border {
-                width: 1.0,
-                color: appearance::border_color(t),
-                radius: appearance::RADIUS_S.into(),
-            },
-            ..Default::default()
-        }),
-    ]
-    .align_y(Alignment::Center)
-    .into()
+fn shortcut_row<'a>(label: &'static str, combos: &[&'static str]) -> Element<'a, Message> {
+    let mut keys = row![].spacing(appearance::SPACE_XS).align_y(Alignment::Center);
+    for (i, combo) in combos.iter().enumerate() {
+        if i > 0 {
+            keys = keys.push(
+                text("or")
+                    .size(appearance::FONT_CAPTION)
+                    .style(|t: &Theme| text::Style {
+                        color: Some(appearance::muted_text(t)),
+                    }),
+            );
+        }
+        keys = keys.push(
+            container(
+                text(*combo)
+                    .font(appearance::mono_font())
+                    .size(appearance::FONT_CAPTION),
+            )
+            .padding([3, 8])
+            .style(|t: &Theme| container::Style {
+                background: Some(iced::Background::Color(appearance::raised(t, 0.06))),
+                border: iced::Border {
+                    width: 1.0,
+                    color: appearance::border_color(t),
+                    radius: appearance::RADIUS_S.into(),
+                },
+                ..Default::default()
+            }),
+        );
+    }
+    row![text(label).size(appearance::FONT_BODY).width(Fill), keys]
+        .padding(iced::Padding::ZERO.vertical(2.0))
+        .align_y(Alignment::Center)
+        .into()
 }

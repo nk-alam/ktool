@@ -21,7 +21,7 @@ use idevice::{Idevice, IdeviceError, IdeviceService, ReadWrite, RsdService};
 
 use crate::{Device, Error};
 
-const DEVELOPER_LABEL: &str = "plume_developer";
+const DEVELOPER_LABEL: &str = "ktool_developer";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeveloperStatus {

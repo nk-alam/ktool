@@ -189,6 +189,12 @@ pub fn list_row_widget<'a, M: 'a>(
         Length::Fixed(48.0)
     };
 
+    let pad = if has_subtitle {
+        iced::Padding::ZERO.vertical(appearance::SPACE_XS)
+    } else {
+        iced::Padding::ZERO
+    };
+
     container(
         row(children)
             .spacing(appearance::SPACE_M)
@@ -196,15 +202,14 @@ pub fn list_row_widget<'a, M: 'a>(
     )
     .width(Fill)
     .height(height)
+    .padding(pad)
     .align_y(Alignment::Center)
     .into()
 }
 
-/// A list of rows with a thin divider between each pair. Wrap in [`card`] for
-/// the surfaced variant.
-#[allow(dead_code)] // used by screens restyled in later phases
+/// A list of rows with balanced vertical spacing and a thin divider between each pair.
 pub fn list<'a, M: 'a>(rows: Vec<Element<'a, M>>) -> Element<'a, M> {
-    let mut col = iced::widget::Column::new();
+    let mut col = iced::widget::Column::new().spacing(appearance::SPACE_S);
     for (index, row) in rows.into_iter().enumerate() {
         if index > 0 {
             col = col.push(divider());

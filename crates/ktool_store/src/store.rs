@@ -568,7 +568,8 @@ impl AccountStore {
             .collect()
     }
 
-    /// Migrates legacy `sources: Vec<String>` entries and seeds default official sources once.
+    /// Migrates legacy `sources: Vec<String>` entries, upgrades unmodified v1 small defaults
+    /// to the richer verified catalog, and seeds defaults on first launch.
     pub fn ensure_default_sources_sync(&mut self, defaults: &[(&str, &str)]) -> Result<(), Error> {
         let mut changed = false;
         if !self.sources.is_empty() {
@@ -581,7 +582,24 @@ impl AccountStore {
             self.sources_initialized = true;
             changed = true;
         }
-        if !self.sources_initialized && self.source_configs.is_empty() {
+        // Automatically upgrade untouched v1 default lists (small 1–2 app feeds)
+        // to the newer high-count verified catalog without disturbing custom sources.
+        const LEGACY_V1_DEFAULTS: &[&str] = &[
+            "https://apps.altstore.io/",
+            "https://community-apps.sidestore.io/sidecommunity.json",
+            "https://alt.getutm.app",
+            "https://provenance-emu.com/apps.json",
+            "https://altstore.oatmealdome.me",
+            "https://raw.githubusercontent.com/yattee/yattee/main/altstore-source.json",
+        ];
+        let is_exact_legacy_v1 = !self.source_configs.is_empty()
+            && self.source_configs.len() == LEGACY_V1_DEFAULTS.len()
+            && self
+                .source_configs
+                .iter()
+                .all(|s| LEGACY_V1_DEFAULTS.contains(&s.url.as_str()));
+        if (!self.sources_initialized && self.source_configs.is_empty()) || is_exact_legacy_v1 {
+            self.source_configs.clear();
             for (name, url) in defaults {
                 self.source_configs
                     .push(AppSourceConfig::new(*name, *url, true));

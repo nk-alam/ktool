@@ -1,7 +1,7 @@
 pub(crate) mod apps;
 pub(crate) mod components;
-mod developer;
-pub(crate) mod general;
+mod device_tools;
+pub(crate) mod install;
 pub(crate) mod install_error;
 pub(crate) mod login;
 pub(crate) mod login_error;
@@ -13,8 +13,8 @@ mod selectable_text;
 mod sensitive_text;
 pub(crate) mod settings;
 mod signing_assets;
-mod sources;
-mod utilties;
+mod app_store;
+mod devices;
 
 use std::collections::VecDeque;
 
@@ -174,11 +174,11 @@ pub enum Message {
     ToggleMaximize(window::Id),
 
     // Screen-specific messages
-    MainScreen(general::Message),
+    MainScreen(install::Message),
     AppsScreen(apps::Message),
-    SourcesScreen(sources::Message),
+    SourcesScreen(app_store::Message),
     QueueScreen(queue::Message),
-    UtilitiesScreen(utilties::Message),
+    UtilitiesScreen(devices::Message),
     /// The app's name, and whether it was removed.
     AppUninstalled(String, Result<(), String>),
     SettingsScreen(settings::Message),
@@ -280,12 +280,12 @@ pub enum ImpactorScreenType {
 }
 
 enum ImpactorScreen {
-    Main(general::GeneralScreen),
+    Main(install::GeneralScreen),
     Apps(apps::AppsScreen),
-    Sources(sources::SourcesScreen),
+    Sources(app_store::AppStoreScreen),
     /// Shows `Impactor::queue`, which outlives the screen while it installs.
     Queue,
-    Utilities(utilties::UtilitiesScreen),
+    Utilities(devices::UtilitiesScreen),
     Settings(settings::SettingsScreen),
     Installer(package::PackageScreen),
     Progress(progress::ProgressScreen),
@@ -325,7 +325,7 @@ impl Impactor {
         let current_screen = if needs_onboarding {
             ImpactorScreen::Onboarding(onboarding::OnboardingScreen::new())
         } else {
-            ImpactorScreen::Main(general::GeneralScreen::new())
+            ImpactorScreen::Main(install::GeneralScreen::new())
         };
 
         (
@@ -684,9 +684,9 @@ impl Impactor {
                         _ => false,
                     };
                     self.current_screen = ImpactorScreen::Utilities(
-                        utilties::UtilitiesScreen::new(self.selected_device.clone()),
+                        devices::UtilitiesScreen::new(self.selected_device.clone()),
                     );
-                    return Task::done(Message::UtilitiesScreen(utilties::Message::RefreshApps(
+                    return Task::done(Message::UtilitiesScreen(devices::Message::RefreshApps(
                         rppairing_enabled,
                     )));
                 }
@@ -713,9 +713,9 @@ impl Impactor {
                         _ => false,
                     };
                     self.current_screen = ImpactorScreen::Utilities(
-                        utilties::UtilitiesScreen::new(self.selected_device.clone()),
+                        devices::UtilitiesScreen::new(self.selected_device.clone()),
                     );
-                    return Task::done(Message::UtilitiesScreen(utilties::Message::RefreshApps(
+                    return Task::done(Message::UtilitiesScreen(devices::Message::RefreshApps(
                         rppairing_enabled,
                     )));
                 }
@@ -745,9 +745,9 @@ impl Impactor {
                         _ => false,
                     };
                     self.current_screen = ImpactorScreen::Utilities(
-                        utilties::UtilitiesScreen::new(self.selected_device.clone()),
+                        devices::UtilitiesScreen::new(self.selected_device.clone()),
                     );
-                    return Task::done(Message::UtilitiesScreen(utilties::Message::RefreshApps(
+                    return Task::done(Message::UtilitiesScreen(devices::Message::RefreshApps(
                         rppairing_enabled,
                     )));
                 }
@@ -774,7 +774,7 @@ impl Impactor {
                                 .collect()
                         })
                         .unwrap_or_default();
-                    let (screen, task) = sources::SourcesScreen::new(&configs);
+                    let (screen, task) = app_store::AppStoreScreen::new(&configs);
                     self.current_screen = ImpactorScreen::Sources(screen);
                     return task.map(Message::SourcesScreen);
                 }
@@ -784,7 +784,7 @@ impl Impactor {
                         ImpactorScreen::Utilities(screen) => screen.rppairing_enabled,
                         _ => false,
                     };
-                    return Task::done(Message::UtilitiesScreen(utilties::Message::RefreshApps(
+                    return Task::done(Message::UtilitiesScreen(devices::Message::RefreshApps(
                         rppairing_enabled,
                     )));
                 }
@@ -1516,7 +1516,7 @@ impl Impactor {
                 if self.queue.is_some() {
                     return Task::done(Message::QueueScreen(queue::Message::FilesPicked(files)));
                 }
-                Task::done(Message::MainScreen(general::Message::FilesDropped(files)))
+                Task::done(Message::MainScreen(install::Message::FilesDropped(files)))
             }
             Message::OpenFileShortcut => {
                 if matches!(self.current_screen, ImpactorScreen::Onboarding(_)) {
@@ -1534,34 +1534,34 @@ impl Impactor {
                 // Route through a fresh main screen so the picked file starts the
                 // install flow, exactly like the drop zone's button does.
                 self.navigate_to_screen(ImpactorScreenType::Main);
-                Task::done(Message::MainScreen(general::Message::OpenFileDialog))
+                Task::done(Message::MainScreen(install::Message::OpenFileDialog))
             }
             Message::MainScreen(msg) => {
                 if let ImpactorScreen::Main(ref mut screen) = self.current_screen {
                     let task = screen.update(msg.clone()).map(Message::MainScreen);
 
-                    if let general::Message::NavigateToInstaller(package) = msg {
+                    if let install::Message::NavigateToInstaller(package) = msg {
                         self.open_installer(package);
-                    } else if let general::Message::NavigateToQueue(packages, errors) = msg {
+                    } else if let install::Message::NavigateToQueue(packages, errors) = msg {
                         self.open_queue(packages, errors);
-                    } else if let general::Message::OpenSources = msg {
+                    } else if let install::Message::OpenSources = msg {
                         return Task::done(Message::NavigateToScreen(ImpactorScreenType::Sources));
-                    } else if let general::Message::OpenSigning = msg {
+                    } else if let install::Message::OpenSigning = msg {
                         return Task::done(Message::NavigateToSettingsTab(
                             settings::SettingsTab::Signing,
                         ));
-                    } else if let general::Message::OpenDevices = msg {
+                    } else if let install::Message::OpenDevices = msg {
                         return Task::done(Message::NavigateToScreen(ImpactorScreenType::Utilities));
-                    } else if let general::Message::NavigateToUtilities = msg {
+                    } else if let install::Message::NavigateToUtilities = msg {
                         let rppairing_enabled = match &self.current_screen {
                             ImpactorScreen::Utilities(screen) => screen.rppairing_enabled,
                             _ => false,
                         };
                         self.current_screen = ImpactorScreen::Utilities(
-                            utilties::UtilitiesScreen::new(self.selected_device.clone()),
+                            devices::UtilitiesScreen::new(self.selected_device.clone()),
                         );
                         return Task::done(Message::UtilitiesScreen(
-                            utilties::Message::RefreshApps(rppairing_enabled),
+                            devices::Message::RefreshApps(rppairing_enabled),
                         ));
                     }
 
@@ -1569,11 +1569,11 @@ impl Impactor {
                 } else {
                     // The user left while the packages were loading.
                     match msg {
-                        general::Message::NavigateToInstaller(package) => {
+                        install::Message::NavigateToInstaller(package) => {
                             package.remove_package_stage();
                         }
-                        general::Message::PackagesLoaded(packages, _)
-                        | general::Message::NavigateToQueue(packages, _) => {
+                        install::Message::PackagesLoaded(packages, _)
+                        | install::Message::NavigateToQueue(packages, _) => {
                             packages.into_iter().for_each(|p| p.remove_package_stage());
                         }
                         _ => {}
@@ -1636,18 +1636,18 @@ impl Impactor {
             }
             Message::SourcesScreen(msg) => {
                 let ImpactorScreen::Sources(ref mut screen) = self.current_screen else {
-                    if let sources::Message::PackageReady(package)
-                    | sources::Message::Downloaded(Ok(package)) = msg
+                    if let app_store::Message::PackageReady(package)
+                    | app_store::Message::Downloaded(Ok(package)) = msg
                     {
                         package.remove_package_stage();
                     }
                     return Task::none();
                 };
                 match msg {
-                    sources::Message::ManageSources => {
+                    app_store::Message::ManageSources => {
                         Task::done(Message::NavigateToSettingsTab(settings::SettingsTab::Sources))
                     }
-                    sources::Message::PackageReady(package) => {
+                    app_store::Message::PackageReady(package) => {
                         self.open_installer(package);
                         Task::none()
                     }
@@ -1715,7 +1715,7 @@ impl Impactor {
                     }
                 }
             }
-            Message::UtilitiesScreen(utilties::Message::Uninstall(device, app)) => {
+            Message::UtilitiesScreen(devices::Message::Uninstall(device, app)) => {
                 self.pending_confirm = Some(PendingConfirm::UninstallApp { device, app });
                 Task::none()
             }
@@ -2270,7 +2270,7 @@ impl Impactor {
                         t!("install_busy").to_string(),
                     )));
                 }
-                Task::perform(general::pick_package(), move |file| {
+                Task::perform(install::pick_package(), move |file| {
                     Message::UpdateFilePicked {
                         udid,
                         app_path,
@@ -2759,7 +2759,19 @@ impl Impactor {
                     .width(Fill)
                     .height(Fill);
 
-                row![sidebar, content].width(Fill).height(Fill).into()
+                let sidebar_rule = iced::widget::rule::vertical(1).style(|theme: &Theme| {
+                    iced::widget::rule::Style {
+                        color: appearance::border_color(theme),
+                        radius: 0.0.into(),
+                        fill_mode: iced::widget::rule::FillMode::Full,
+                        snap: true,
+                    }
+                });
+
+                row![sidebar, sidebar_rule, content]
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
             };
 
         // The transparent titlebar keeps native dragging but loses
@@ -2816,7 +2828,7 @@ impl Impactor {
             }
             ImpactorScreen::Utilities(screen) => screen.view().map(Message::UtilitiesScreen),
             ImpactorScreen::Sources(screen) => screen
-                .view(layout, spin_angle)
+                .view(layout, spin_angle, pulse_phase)
                 .map(Message::SourcesScreen),
             ImpactorScreen::Queue => match &self.queue {
                 Some(queue) => {
@@ -3317,7 +3329,7 @@ impl Impactor {
                 self.current_screen = ImpactorScreen::Queue;
             }
             ImpactorScreenType::Main => {
-                self.current_screen = ImpactorScreen::Main(general::GeneralScreen::new());
+                self.current_screen = ImpactorScreen::Main(install::GeneralScreen::new());
             }
             ImpactorScreenType::Sources => {
                 // Populated with fetch task in NavigateToScreen handler.
@@ -3329,7 +3341,7 @@ impl Impactor {
                     ImpactorScreen::Apps(apps::AppsScreen::new(self.account_store.as_ref()));
             }
             ImpactorScreenType::Utilities => {
-                self.current_screen = ImpactorScreen::Utilities(utilties::UtilitiesScreen::new(
+                self.current_screen = ImpactorScreen::Utilities(devices::UtilitiesScreen::new(
                     self.selected_device.clone(),
                 ));
             }

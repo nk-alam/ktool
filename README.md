@@ -62,18 +62,16 @@ Unlike legacy sideloaders that force Apple ID passwords on launch, kTool lets yo
 
 ## Dynamic Apps Store
 
-kTool ships with verified official and open-source **AltStore / SideStore-compatible HTTPS JSON** repositories (fully editable, toggleable, or removable inside **Settings → Sources**):
+kTool ships with **4 live-verified, high-count, open-source & emulator HTTPS JSON** repositories (~123 entries — **100% with real app icons and descriptions**, deduplicated across repos with an App Details modal; fully editable, toggleable, or removable inside **Settings → Sources**):
 
-| Source | Feed URL |
-| --- | --- |
-| **AltStore Official** | `https://apps.altstore.io/` |
-| **SideStore Team Picks** | `https://community-apps.sidestore.io/sidecommunity.json` |
-| **UTM Repository** | `https://alt.getutm.app` |
-| **Provenance Emulator** | `https://provenance-emu.com/apps.json` |
-| **DolphiniOS (OatmealDome)** | `https://altstore.oatmealdome.me` |
-| **Yattee** | `https://raw.githubusercontent.com/yattee/yattee/main/altstore-source.json` |
+| Source | Apps | Feed URL |
+| --- | :---: | --- |
+| **Kevin's Sideload Source** | 54 | `https://raw.githubusercontent.com/KB01111/Sideload-Sources/main/source.json` |
+| **Quantum Source** | 38 | `https://quarksources.github.io/quantumsource.json` |
+| **SideStore Team Picks** | 23 | `https://community-apps.sidestore.io/sidecommunity.json` |
+| **AltStore Complete** | 8 | `https://quarksources.github.io/altstore-complete.json` |
 
-kTool enforces **HTTPS only**, validates JSON schemas, verifies SHA-256 hashes when provided, and never bundles pirated or cracked app repositories.
+kTool enforces **HTTPS only**, validates AltStore/SideStore/Feather/KSign JSON schemas, verifies SHA-256 hashes when provided, caches antialiased rounded app icons locally, and never bundles pirated or cracked commercial App Store apps.
 
 ## Architecture
 
@@ -110,9 +108,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deeper technical details.
 ### Prebuilt Binaries
 Download the latest release for your platform from [GitHub Releases](https://github.com/nk-alam/ktool/releases):
 
-- **Linux (`x86_64` / `aarch64`):** `.AppImage` (make executable with `chmod +x` and run; requires `usbmuxd` for USB device detection).
-- **macOS (`arm64`):** `.dmg` (drag **kTool.app** to **Applications**; if ad-hoc signed, right-click → **Open** on first launch).
-- **Windows (`x86_64` / `x86` / `arm64`):** `-setup.exe` NSIS installer (with optional PATH & `.ipa`/`.tipa` file association) or `-portable.exe`.
+- **Linux (`x86_64` / `aarch64`):** `.AppImage` or portable `.tar.gz` (`ktool` + `ktool-cli`; requires `usbmuxd` for USB device detection).
+- **macOS (`arm64` Apple Silicon & `x86_64` Intel):** `.dmg` (drag **kTool.app** to **Applications**; if ad-hoc signed, right-click → **Open** on first launch) + `ktool-cli`.
+- **Windows (`x86_64` / `x86` / `arm64`):** `-setup.exe` NSIS installer (with optional PATH & `.ipa`/`.tipa` file association), `-portable.exe`, and `ktool-cli.exe`.
+- Every tagged release includes a verified **`checksums.txt`** (SHA-256).
 
 ### Linux USB Prerequisites
 On Debian/Ubuntu/Fedora/Arch, ensure `usbmuxd` is installed and running so iPhones/iPads appear over USB:

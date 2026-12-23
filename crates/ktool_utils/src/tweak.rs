@@ -24,7 +24,7 @@ impl Drop for Tweak {
 
 impl Tweak {
     pub async fn install_ellekit(app_bundle: &Bundle) -> Result<(), Error> {
-        let stage_dir = env::temp_dir().join(format!("plume_ellekit_{}", Uuid::new_v4()));
+        let stage_dir = env::temp_dir().join(format!("ktool_ellekit_{}", Uuid::new_v4()));
         tokio::fs::create_dir_all(&stage_dir).await?;
 
         let deb_path = stage_dir.join("ellekit.deb");
@@ -60,7 +60,7 @@ impl Tweak {
             return Err(Error::UnsupportedFileType(file_name.to_string()));
         }
 
-        let stage_dir = env::temp_dir().join(format!("plume_tweak_{}", Uuid::new_v4()));
+        let stage_dir = env::temp_dir().join(format!("ktool_tweak_{}", Uuid::new_v4()));
         tokio::fs::create_dir_all(&stage_dir).await?;
 
         Ok(Self {

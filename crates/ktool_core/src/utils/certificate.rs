@@ -437,7 +437,7 @@ impl CertificateIdentity {
 
         let mut keystore = p12_keystore::KeyStore::new();
         keystore.add_entry(
-            "plume",
+            "ktool",
             p12_keystore::KeyStoreEntry::PrivateKeyChain(key_chain),
         );
 

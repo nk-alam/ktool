@@ -199,8 +199,8 @@ impl AppTheme {
         Theme::custom(
             "kTool Dark".to_string(),
             iced::theme::Palette {
-                // Professional deep slate dark theme with crisp royal blue accent.
-                background: color!(0x0f172a),
+                // Refined obsidian-slate dark palette with crisp royal blue accents.
+                background: color!(0x090e1a),
                 text: color!(0xf1f5f9),
                 primary: color!(0x2563eb),
                 success: color!(0x10b981),

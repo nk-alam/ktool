@@ -20,9 +20,9 @@ use idevice::house_arrest::HouseArrestClient;
 use idevice::usbmuxd::UsbmuxdConnection;
 use plist::Value;
 
-pub const CONNECTION_LABEL: &str = "plume_info";
-pub const INSTALLATION_LABEL: &str = "plume_install";
-pub const HOUSE_ARREST_LABEL: &str = "plume_house_arrest";
+pub const CONNECTION_LABEL: &str = "ktool_info";
+pub const INSTALLATION_LABEL: &str = "ktool_install";
+pub const HOUSE_ARREST_LABEL: &str = "ktool_house_arrest";
 
 macro_rules! get_dict_string {
     ($dict:expr, $key:expr) => {
@@ -308,7 +308,13 @@ impl Device {
         provider: &UsbmuxdProvider,
         path: PathBuf,
     ) -> Result<RpPairingFile, Error> {
-        let pairing_file_path = path.join(format!("plume_{}.plist", self.udid));
+        let pairing_file_path = path.join(format!("ktool_{}.plist", self.udid));
+        let legacy_pairing_file = path.join(format!("plume_{}.plist", self.udid));
+        let pairing_file_path = if pairing_file_path.exists() || !legacy_pairing_file.exists() {
+            pairing_file_path
+        } else {
+            legacy_pairing_file
+        };
 
         if pairing_file_path.exists() {
             Ok(RpPairingFile::read_from_file(pairing_file_path).await?)
@@ -338,7 +344,7 @@ impl Device {
                 .take(6)
                 .collect();
 
-            let hostname = format!("plume-{}", suffix);
+            let hostname = format!("ktool-{}", suffix);
 
             let mut pairing_file = RpPairingFile::generate(&hostname);
             let mut pairing_client =
@@ -498,7 +504,7 @@ pub async fn install_app_mac(app_path: &PathBuf) -> Result<(), Error> {
     use uuid::Uuid;
 
     let stage_dir = env::temp_dir().join(format!(
-        "plume_mac_stage_{}",
+        "ktool_mac_stage_{}",
         Uuid::new_v4().to_string().to_uppercase()
     ));
     let result = install_app_mac_from_stage(app_path, &stage_dir).await;
