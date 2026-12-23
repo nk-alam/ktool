@@ -80,10 +80,19 @@ pub struct Download {
 }
 
 #[derive(Deserialize)]
+struct RawMeta {
+    #[serde(rename = "repoName")]
+    repo_name: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct RawSource {
     name: Option<String>,
     subtitle: Option<String>,
     website: Option<String>,
+    ipawebsite: Option<String>,
+    #[serde(rename = "META", alias = "meta")]
+    meta: Option<RawMeta>,
     #[serde(default)]
     apps: Vec<Value>,
 }
@@ -107,9 +116,9 @@ struct RawApp {
     legacy_icon_url: Option<String>,
     tint_color: Option<String>,
     #[serde(default, rename = "screenshotURLs")]
-    screenshot_urls: Vec<String>,
+    screenshot_urls: Option<Vec<String>>,
     #[serde(default)]
-    versions: Vec<RawVersion>,
+    versions: Option<Vec<RawVersion>>,
     // Older sources describe their only version directly on the app object.
     #[serde(flatten)]
     latest: RawVersion,
@@ -150,13 +159,23 @@ fn parse(url: &str, data: &[u8]) -> Result<Source, String> {
         .map_err(|e| t!("sources_not_a_source", error = e.to_string()).to_string())?;
     let parsed: Vec<SourceApp> = raw.apps.into_iter().filter_map(parse_app).collect();
     let apps = deduplicate_apps(parsed);
+    let name = raw
+        .name
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            raw.meta
+                .and_then(|meta| meta.repo_name)
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or_else(|| url.to_string());
+    let website = raw
+        .website
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| raw.ipawebsite.filter(|s| !s.trim().is_empty()));
     Ok(Source {
-        name: raw
-            .name
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| url.to_string()),
+        name: name.trim().to_string(),
         subtitle: raw.subtitle.filter(|s| !s.trim().is_empty()),
-        website: raw.website.filter(|s| !s.trim().is_empty()),
+        website,
         apps,
     })
 }
@@ -183,6 +202,9 @@ fn deduplicate_apps(apps: Vec<SourceApp>) -> Vec<SourceApp> {
             if existing.icon_url.is_none() {
                 existing.icon_url = app.icon_url;
             }
+            if existing.developer.is_none() {
+                existing.developer = app.developer;
+            }
             if existing.description.is_none() {
                 existing.description = app.description;
             }
@@ -191,6 +213,19 @@ fn deduplicate_apps(apps: Vec<SourceApp>) -> Vec<SourceApp> {
             }
             if existing.screenshot_urls.is_empty() {
                 existing.screenshot_urls = app.screenshot_urls;
+            }
+            // Seed existing's flat entry before merging duplicates so the first version is never lost.
+            if existing.versions.is_empty() {
+                existing.versions.push(SourceVersion {
+                    version: existing
+                        .version
+                        .clone()
+                        .unwrap_or_else(|| "Latest".to_string()),
+                    date: existing.version_date.clone(),
+                    size: existing.size,
+                    description: existing.version_description.clone(),
+                    download: existing.download.clone(),
+                });
             }
             let incoming: Vec<SourceVersion> = if !app.versions.is_empty() {
                 app.versions
@@ -251,14 +286,15 @@ fn parse_app(value: Value) -> Option<SourceApp> {
     let app: RawApp = serde_json::from_value(value).ok()?;
     let versions: Vec<SourceVersion> = app
         .versions
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|v| {
-            let url = v
-                .download_url
-                .filter(|url| !url.trim().is_empty())
-                .or(v.down_url)?;
+            let url = clean_https_url(v.download_url).or_else(|| clean_https_url(v.down_url))?;
             Some(SourceVersion {
-                version: v.version.unwrap_or_else(|| "Latest".to_string()),
+                version: v
+                    .version
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "Latest".to_string()),
                 date: v
                     .date
                     .filter(|date| !date.trim().is_empty())
@@ -285,7 +321,7 @@ fn parse_app(value: Value) -> Option<SourceApp> {
             )
         } else {
             (
-                app.latest.version,
+                app.latest.version.filter(|s| !s.trim().is_empty()),
                 app.latest
                     .date
                     .filter(|date| !date.trim().is_empty())
@@ -296,11 +332,8 @@ fn parse_app(value: Value) -> Option<SourceApp> {
                     .filter(|s| !s.trim().is_empty()),
                 parse_size(app.latest.size),
                 Download {
-                    url: app
-                        .latest
-                        .download_url
-                        .filter(|url| !url.trim().is_empty())
-                        .or(app.latest.down_url)?,
+                    url: clean_https_url(app.latest.download_url)
+                        .or_else(|| clean_https_url(app.latest.down_url))?,
                     sha256: app.latest.sha256.filter(|hash| !hash.is_empty()),
                 },
             )
@@ -313,6 +346,7 @@ fn parse_app(value: Value) -> Option<SourceApp> {
 
     let screenshot_urls = app
         .screenshot_urls
+        .unwrap_or_default()
         .into_iter()
         .filter(|u| u.starts_with("https://"))
         .take(6)
@@ -525,6 +559,76 @@ mod tests {
             legacy.icon_url.as_deref(),
             Some("https://example.com/legacy.png")
         );
+    }
+
+    #[test]
+    fn reads_meta_fallbacks_and_merges_duplicate_flat_entries() {
+        let source = parse(
+            "https://repository.demo.org/",
+            br#"{
+                "name": "   ",
+                "identifier": "org.demo.repo",
+                "sourceURL": "https://repository.demo.org/",
+                "iconURL": "https://demo.org/demo-512x512.png",
+                "ipawebsite": "https://apps.demo.org",
+                "subtitle": "Sample IPA Library",
+                "META": {
+                    "repoName": "Demo IPA Repo",
+                    "repoIcon": "https://demo.org/demo-512x512.png"
+                },
+                "apps": [
+                    {
+                        "name": "SampleOne",
+                        "type": 1,
+                        "bundleID": "org.demo.one",
+                        "bundleIdentifier": "org.demo.one",
+                        "version": "1.2.0",
+                        "versionDate": "2026-12-23",
+                        "fullDate": "20261223212013",
+                        "size": 141570037,
+                        "down": "https://example.com/one-1.2.0.ipa",
+                        "downloadURL": "http://insecure.example.com/skip.ipa",
+                        "developerName": "",
+                        "localizedDescription": "Sample description",
+                        "icon": "https://example.com/one-legacy.png",
+                        "iconURL": "https://example.com/one.png",
+                        "versions": null,
+                        "screenshotURLs": null
+                    },
+                    {
+                        "name": "SampleOne",
+                        "type": 1,
+                        "bundleID": "org.demo.one",
+                        "bundleIdentifier": "org.demo.one",
+                        "version": "1.1.0",
+                        "versionDate": "2026-12-10",
+                        "fullDate": "20261210120000",
+                        "size": 120000000,
+                        "down": "https://example.com/one-1.1.0.ipa",
+                        "downloadURL": "https://example.com/one-1.1.0.ipa",
+                        "developerName": "Demo Dev",
+                        "localizedDescription": "Older build",
+                        "icon": "https://example.com/one.png",
+                        "iconURL": ""
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(source.name, "Demo IPA Repo");
+        assert_eq!(source.website.as_deref(), Some("https://apps.demo.org"));
+        assert_eq!(source.apps.len(), 1);
+        let app = &source.apps[0];
+        assert_eq!(app.bundle_identifier.as_deref(), Some("org.demo.one"));
+        assert_eq!(app.version.as_deref(), Some("1.2.0"));
+        assert_eq!(app.download.url, "https://example.com/one-1.2.0.ipa");
+        assert_eq!(app.size, Some(141570037));
+        assert_eq!(app.developer.as_deref(), Some("Demo Dev"));
+        assert_eq!(app.icon_url.as_deref(), Some("https://example.com/one.png"));
+        assert_eq!(app.versions.len(), 2);
+        assert_eq!(app.versions[0].version, "1.2.0");
+        assert_eq!(app.versions[1].version, "1.1.0");
     }
 
     #[test]
