@@ -78,7 +78,8 @@ def main(argv: list[str]) -> int:
     toml_path = root / "Cargo.toml"
     lock_path = root / "Cargo.lock"
 
-    cargo_toml = toml_path.read_text(encoding="utf-8", newline="")
+    with toml_path.open("r", encoding="utf-8", newline="") as f:
+        cargo_toml = f.read()
     members = parse_workspace_members(cargo_toml)
     member_names = {
         name
@@ -87,15 +88,18 @@ def main(argv: list[str]) -> int:
     }
 
     new_toml, old_version = update_workspace_toml(cargo_toml, new_version)
-    cargo_lock = lock_path.read_text(encoding="utf-8", newline="")
+    with lock_path.open("r", encoding="utf-8", newline="") as f:
+        cargo_lock = f.read()
     new_lock, lock_updates = update_cargo_lock(cargo_lock, member_names, new_version)
 
     if old_version == new_version and lock_updates == 0:
         print(f"Version already {new_version} (no changes needed).")
         return 0
 
-    toml_path.write_text(new_toml, encoding="utf-8", newline="")
-    lock_path.write_text(new_lock, encoding="utf-8", newline="")
+    with toml_path.open("w", encoding="utf-8", newline="") as f:
+        f.write(new_toml)
+    with lock_path.open("w", encoding="utf-8", newline="") as f:
+        f.write(new_lock)
     print(
         f"Updated workspace version {old_version} -> {new_version} "
         f"(Cargo.lock packages updated: {lock_updates}/{len(member_names)})"
