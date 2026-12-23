@@ -12,17 +12,30 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Pipeline mode (ci = tests + smoke, linux = tests + Linux packages, release = full all-OS build & GitHub Release)"
+        description: "Pipeline mode (release = full all-OS build & GitHub Release, linux = tests + Linux packages, ci = tests + smoke)"
         type: choice
         options:
           - release
           - linux
           - ci
         default: release
+      bump_version:
+        description: "Auto-increment release version from latest tag/Cargo.toml (choose 'none' to keep current version)"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - none
+        default: patch
       version:
-        description: "Version override for release (optional, e.g. 2.0.0 — defaults to Cargo.toml)"
+        description: "Custom release version override (optional, e.g. 2.1.0 — overrides bump_version when set)"
         type: string
         default: ""
+      commit_version_bump:
+        description: "Commit bumped Cargo.toml/Cargo.lock & tag on main when publishing a release"
+        type: boolean
+        default: true
       prerelease:
         description: "Mark GitHub Release as pre-release"
         type: boolean
@@ -58,40 +71,103 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
+      should_bump: ${{ steps.plan.outputs.should_bump }}
+      commit_version_bump: ${{ steps.plan.outputs.commit_version_bump }}
       run_linux_pkgs: ${{ steps.plan.outputs.run_linux_pkgs }}
       run_release: ${{ steps.plan.outputs.run_release }}
       run_full_ci_matrix: ${{ steps.plan.outputs.run_full_ci_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Compute plan & version
         id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_BUMP: ${{ inputs.bump_version }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT_BUMP: ${{ inputs.commit_version_bump }}
         run: |
+          git fetch --tags --force >/dev/null 2>&1 || true
           CARGO_VER=$(awk '/\[workspace.package\]/,/^$/' Cargo.toml | sed -nE 's/^version *= *"([^"]*)".*/\1/p')
           VERSION="$CARGO_VER"
+          SHOULD_BUMP="false"
+          COMMIT_BUMP="false"
           RUN_LINUX_PKGS="false"
           RUN_RELEASE="false"
           RUN_FULL_CI="true"
 
-          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG_VER="${GITHUB_REF_NAME#v}"
+          bump_semver() {
+            local base="$1"
+            local kind="$2"
+            python3 - "$base" "$kind" <<'PY'
+          import re, sys
+          ver, kind = sys.argv[1].lstrip("v"), sys.argv[2]
+          m = re.match(r"^(\d+)\.(\d+)\.(\d+)", ver)
+          if not m:
+              raise SystemExit(f"ERROR: cannot bump non-semver version '{ver}'")
+          maj, mn, pat = map(int, m.groups())
+          if kind == "major":
+              maj, mn, pat = maj + 1, 0, 0
+          elif kind == "minor":
+              mn, pat = mn + 1, 0
+          elif kind == "patch":
+              pat += 1
+          print(f"{maj}.{mn}.{pat}")
+          PY
+          }
+
+          max_semver() {
+            python3 - "$@" <<'PY'
+          import re, sys
+          best = None
+          for raw in sys.argv[1:]:
+              v = raw.strip().lstrip("v")
+              m = re.match(r"^(\d+)\.(\d+)\.(\d+)", v)
+              if not m:
+                  continue
+              key = tuple(map(int, m.groups()))
+              if best is None or key > best[0]:
+                  best = (key, f"{key[0]}.{key[1]}.{key[2]}")
+          print(best[1] if best else "")
+          PY
+          }
+
+          if [[ "$EVENT_NAME" == "push" && "$REF" == refs/tags/v* ]]; then
+            TAG_VER="${REF_NAME#v}"
             if [[ "$TAG_VER" != "$CARGO_VER" ]]; then
-              echo "::warning::Tag v${TAG_VER} differs from Cargo.toml version ${CARGO_VER}; using tag version."
+              echo "::warning::Tag v${TAG_VER} differs from Cargo.toml version ${CARGO_VER}; syncing build version to ${TAG_VER}."
+              SHOULD_BUMP="true"
             fi
             VERSION="$TAG_VER"
             RUN_LINUX_PKGS="true"
             RUN_RELEASE="true"
             # Avoid competing with build-macos for the single macOS runner slot during releases.
             RUN_FULL_CI="false"
-          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            if [[ -n "${{ inputs.version }}" ]]; then
-              VERSION="${{ inputs.version }}"
-            fi
-            case "${{ inputs.mode }}" in
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            case "$INPUT_MODE" in
               release)
                 RUN_LINUX_PKGS="true"
                 RUN_RELEASE="true"
                 RUN_FULL_CI="false"
+                if [[ -n "$INPUT_VERSION" ]]; then
+                  VERSION="${INPUT_VERSION#v}"
+                  if [[ "$VERSION" != "$CARGO_VER" ]]; then
+                    SHOULD_BUMP="true"
+                  fi
+                elif [[ "$INPUT_BUMP" != "none" ]]; then
+                  LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)
+                  BASE_VER=$(max_semver "$CARGO_VER" "${LATEST_TAG:-0.0.0}")
+                  VERSION=$(bump_semver "$BASE_VER" "$INPUT_BUMP")
+                  SHOULD_BUMP="true"
+                fi
+                if [[ "$SHOULD_BUMP" == "true" && "$INPUT_COMMIT_BUMP" == "true" ]]; then
+                  COMMIT_BUMP="true"
+                fi
                 ;;
               linux)
                 RUN_LINUX_PKGS="true"
@@ -101,7 +177,7 @@ jobs:
                 RUN_FULL_CI="true"
                 ;;
             esac
-          elif [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+          elif [[ "$EVENT_NAME" == "push" && "$REF" == "refs/heads/main" ]]; then
             RUN_LINUX_PKGS="true"
             RUN_FULL_CI="true"
           fi
@@ -110,12 +186,14 @@ jobs:
           {
             echo "version=$VERSION"
             echo "tag=v$VERSION"
+            echo "should_bump=$SHOULD_BUMP"
+            echo "commit_version_bump=$COMMIT_BUMP"
             echo "run_linux_pkgs=$RUN_LINUX_PKGS"
             echo "run_release=$RUN_RELEASE"
             echo "run_full_ci_matrix=$RUN_FULL_CI"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Plan -> version=$VERSION tag=v$VERSION linux_pkgs=$RUN_LINUX_PKGS release=$RUN_RELEASE full_ci=$RUN_FULL_CI"
+          echo "Plan -> version=$VERSION tag=v$VERSION bump=$SHOULD_BUMP commit_bump=$COMMIT_BUMP linux_pkgs=$RUN_LINUX_PKGS release=$RUN_RELEASE full_ci=$RUN_FULL_CI"
 
   # ───────────────────────────────────────────────────────────────────────────
   # 2. Tests & packaging smoke checks (single unified gate — no duplicate runs!)
@@ -245,6 +323,10 @@ jobs:
             | sudo tar -xz -C /usr/local/bin nfpm
           nfpm --version
 
+      - name: Sync workspace version
+        if: needs.prepare.outputs.should_bump == 'true'
+        run: python3 .github/scripts/set-version.py "${{ needs.prepare.outputs.version }}"
+
       - name: Build AppImage & release binaries
         run: make linux PROFILE=release APPIMAGE=1
 
@@ -333,6 +415,15 @@ jobs:
           timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
           timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
             gcc-mingw-w64-i686-posix binutils-mingw-w64-i686 mingw-w64-i686-dev nasm
+
+      - name: Sync workspace version (Linux cross-compile)
+        if: needs.prepare.outputs.should_bump == 'true' && matrix.arch != 'arm64'
+        run: python3 .github/scripts/set-version.py "${{ needs.prepare.outputs.version }}"
+
+      - name: Sync workspace version (Windows ARM64 native)
+        if: needs.prepare.outputs.should_bump == 'true' && matrix.arch == 'arm64'
+        shell: pwsh
+        run: python .github/scripts/set-version.py "${{ needs.prepare.outputs.version }}"
 
       - name: Build binaries & portable .zip (Linux cross-compile)
         if: matrix.arch != 'arm64'
@@ -441,6 +532,10 @@ jobs:
 
       - name: Install create-dmg
         run: brew install create-dmg
+
+      - name: Sync workspace version
+        if: needs.prepare.outputs.should_bump == 'true'
+        run: python3 .github/scripts/set-version.py "${{ needs.prepare.outputs.version }}"
 
       - name: Build, bundle, sign & package macOS (arm64 & x86_64)
         env:
@@ -594,6 +689,28 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: "upload/*"
+
+      - name: Commit version bump & create release tag
+        if: needs.prepare.outputs.commit_version_bump == 'true'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          python3 .github/scripts/set-version.py "$VERSION"
+          if ! git diff --quiet -- Cargo.toml Cargo.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.toml Cargo.lock
+            git commit -m "chore(release): bump version to ${TAG}"
+          fi
+          git tag -f "$TAG"
+          git push origin "$TAG"
+          # Fast-forward main when no newer commit landed during the build.
+          if git push origin HEAD:main; then
+            echo "Pushed version bump commit to main."
+          else
+            echo "::warning::main moved while the release was building; tag ${TAG} still points to the exact released commit."
+          fi
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v3.0.2
