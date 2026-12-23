@@ -1,6 +1,6 @@
 //! Asynchronous disk- and memory-backed cache for remote app icons (`iconURL`).
-//! Downloads HTTPS images (PNG, JPEG, WebP), crops to square, resizes to 96×96,
-//! applies an antialiased iOS-style rounded-square mask, and caches PNGs on disk.
+//! Runs HTTP fetches and image decoding on a shared background Tokio runtime so
+//! it works safely when invoked from `iced::Task::perform` (which does not use Tokio).
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -40,6 +40,18 @@ fn cache_path_for(url: &str) -> Option<PathBuf> {
     Some(cache_dir()?.join(format!("{key}.png")))
 }
 
+fn runtime() -> Option<&'static tokio::runtime::Runtime> {
+    static RT: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .ok()
+    })
+    .as_ref()
+}
+
 fn http_client() -> Option<&'static reqwest::Client> {
     static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
     CLIENT
@@ -65,6 +77,12 @@ pub async fn load_or_fetch(url: String) -> Option<ui_image::Handle> {
         return None;
     }
 
+    let rt = runtime()?;
+    let join = rt.spawn(async move { fetch_inner(url).await });
+    join.await.ok().flatten()
+}
+
+async fn fetch_inner(url: String) -> Option<ui_image::Handle> {
     // 1. Check disk cache first (instant on repeat visits).
     if let Some(path) = cache_path_for(&url)
         && let Ok(bytes) = tokio::fs::read(&path).await
@@ -178,4 +196,18 @@ pub fn monogram(name: &str) -> String {
         .take(2)
         .flat_map(|c| c.to_uppercase())
         .collect::<String>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn works_without_ambient_tokio_reactor() {
+        assert_eq!(monogram("Delta"), "DE");
+        assert_eq!(monogram("UTM SE"), "US");
+        // Must return None cleanly outside Tokio (no panic).
+        let res = iced::futures::executor::block_on(load_or_fetch("http://invalid".to_string()));
+        assert!(res.is_none());
+    }
 }

@@ -1145,9 +1145,10 @@ impl AppStoreScreen {
 
 fn fetch_task(url: String) -> Task<Message> {
     let url_clone = url.clone();
-    Task::perform(async move { sources::fetch(&url_clone).await }, move |res| {
-        Message::SourceLoaded(url, res)
-    })
+    crate::subscriptions::run_in_background(
+        move || async move { sources::fetch(&url_clone).await },
+        move |res| Message::SourceLoaded(url, res),
+    )
 }
 
 fn chip_pill<'a>(label: String, active: bool, on_press: Message) -> Element<'a, Message> {
