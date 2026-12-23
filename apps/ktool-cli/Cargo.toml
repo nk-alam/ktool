@@ -1,0 +1,27 @@
+[package]
+name = "ktool-cli"
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+idevice.workspace = true
+plist.workspace = true
+tokio.workspace = true
+futures.workspace = true
+env_logger.workspace = true
+log.workspace = true
+rustls.workspace = true
+goblin.workspace = true
+ktool_core = { path = "../../crates/ktool_core", features = ["tweaks"] }
+ktool_utils = { path = "../../crates/ktool_utils" }
+ktool_store = { path = "../../crates/ktool_store" }
+
+clap = { version = "4.5", default-features = false, features = ["std", "derive"] }
+dialoguer = "0.12"
+anyhow = "1.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ktool_gestalt = { path = "../../crates/ktool_gestalt" }

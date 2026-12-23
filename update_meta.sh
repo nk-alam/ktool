@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="nk-alam/ktool"
 API="https://api.github.com/repos/$REPO/releases"
 OUT_DIR="upload"
-OUT_FILE="$OUT_DIR/dev.khcrysalis.PlumeImpactor.metainfo.xml"
+OUT_FILE="$OUT_DIR/io.github.nkalam.kTool.metainfo.xml"
 
 mkdir -p "$OUT_DIR"
 

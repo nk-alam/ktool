@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches:
@@ -16,11 +17,12 @@ concurrency:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       # One platform failing (or having no free runner) should not hide the others.
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
@@ -35,13 +37,14 @@ jobs:
       - name: Check
         run: cargo check --bins --workspace --locked
 
-      # omnisette's tests need Apple's libraries and network access, and plume_gestalt
-      # only builds on macOS, where plumeimpactor pulls it in.
+      # omnisette's tests need Apple's libraries and network access, and ktool_gestalt
+      # only builds on macOS, where ktool pulls it in.
       - name: Test
-        run: cargo test --workspace --exclude omnisette --exclude plume_gestalt --locked
+        run: cargo test --workspace --exclude omnisette --exclude ktool_gestalt --locked
 
   windows-installer:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -53,9 +56,9 @@ jobs:
         run: |
           mkdir dist\nsis
           copy package\windows\* dist\nsis\
-          copy $env:SystemRoot\System32\where.exe dist\nsis\plumeimpactor.exe
-          copy $env:SystemRoot\System32\where.exe dist\nsis\plumesign.exe
-          makensis /WX /DAPPVERSION=1.0.0 dist\nsis\installer.nsi
+          copy $env:SystemRoot\System32\where.exe dist\nsis\ktool.exe
+          copy $env:SystemRoot\System32\where.exe dist\nsis\ktool-cli.exe
+          makensis /WX /DAPPVERSION=2.0.0 dist\nsis\installer.nsi
 
       - name: Test installer
         run: package\windows\test-installer.ps1 -Setup (Resolve-Path dist\nsis\installer.exe)

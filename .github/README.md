@@ -1,3 +1,11 @@
-# kTool
+# kTool — IPA Installer
 
-See the repository root [README.md](../README.md) for full documentation, features, default Apps Store sources, and build instructions.
+Open-source cross-platform iOS IPA signer, installer, and dynamic Apps Store built in Rust + `iced`.
+
+For full documentation, installation steps, signing methods, Apps Store sources, and FAQ, visit the main [README.md](../README.md).
+
+- **Source:** https://github.com/nk-alam/ktool
+- **Releases:** https://github.com/nk-alam/ktool/releases
+- **Issues:** https://github.com/nk-alam/ktool/issues
+- **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Security:** [../SECURITY.md](../SECURITY.md)

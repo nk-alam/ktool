@@ -7,11 +7,11 @@
 ;===========================================================
 
 ; Internal name, also of the registry key by which updates find older versions.
-!define APPNAME "PlumeImpactor"
+!define APPNAME "kTool"
 !define DISPLAYNAME "kTool"
-!define APPEXE  "plumeimpactor.exe"
-!define CLIEXE  "plumesign.exe"
-!define COMPANY "Samara"
+!define APPEXE  "ktool.exe"
+!define CLIEXE  "ktool-cli.exe"
+!define COMPANY "kTool Open Source"
 !define PROGID  "kTool.ipa"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APPNAME}"
 
@@ -224,7 +224,7 @@ Function OptionsPage
 
     ${NSD_CreateGroupBox} 52% 0 48% 36u "Update PATH Variable"
     Pop $0
-    ${NSD_CreateCheckbox} 55% 15u 43% 12u "Add the plumesign command"
+    ${NSD_CreateCheckbox} 55% 15u 43% 12u "Add the ktool-cli command"
     Pop $PathCheckbox
     ${NSD_SetState} $PathCheckbox $AddToPath
 

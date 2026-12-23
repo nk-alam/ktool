@@ -1,0 +1,20 @@
+[package]
+name = "ktool_store"
+description = "Data storage layer for kTool IPA Installer."
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# "fs" is required by store.rs; without it ktool_store does not compile standalone
+# (cargo test -p ktool_store), hidden today by feature unification in the GUI build.
+tokio = { workspace = true, features = ["fs"] }
+chrono.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ktool_utils = { path = "../ktool_utils" }
+ktool_core = { path = "../ktool_core", features = ["tweaks"] }
+uuid.workspace = true

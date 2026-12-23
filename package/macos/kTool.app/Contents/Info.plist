@@ -9,9 +9,9 @@
 	<key>CFBundleDisplayName</key>
 	<string>kTool</string>
 	<key>CFBundleExecutable</key>
-	<string>Impactor</string>
+	<string>ktool</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.khcrysalis.PlumeImpactor</string>
+	<string>io.github.nkalam.kTool</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -33,7 +33,7 @@
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 CLARATION</string>
+	<string>Copyright © 2026 kTool Contributors (MIT License)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 </dict>

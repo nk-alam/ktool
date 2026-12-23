@@ -1,16 +1,16 @@
 [workspace]
 resolver = "3"
 members = [
-    "apps/plumeimpactor",
-    "apps/plumesign", 
+    "apps/ktool",
+    "apps/ktool-cli", 
     "3rdparty/decompress",
     "3rdparty/omnisette",
-    "crates/plume_core",
-    "crates/plume_gestalt", 
-    "crates/plume_store",
-    "crates/plume_utils",
+    "crates/ktool_core",
+    "crates/ktool_gestalt", 
+    "crates/ktool_store",
+    "crates/ktool_utils",
 ]
-default-members = ["apps/plumeimpactor"]
+default-members = ["apps/ktool"]
 
 [workspace.package]
 edition = "2024"

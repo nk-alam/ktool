@@ -1,4 +1,4 @@
-ID := dev.khcrysalis.PlumeImpactor
+ID := io.github.nkalam.kTool
 ifeq ($(OS),Windows_NT)
 OS := windows
 # TODO: i don't know how to get this on windows
@@ -46,8 +46,8 @@ macos:
 	@mkdir -p dist
 ifeq ($(and $(BIN1),$(BIN2)),)
 	@cargo build --bins --workspace --$(PROFILE)
-	@cp target/$(PROFILE)/plumeimpactor dist/plumeimpactor-$(SUFFIX)
-	@cp target/$(PROFILE)/plumesign dist/plumesign-$(SUFFIX)
+	@cp target/$(PROFILE)/ktool dist/ktool-$(SUFFIX)
+	@cp target/$(PROFILE)/ktool-cli dist/ktool-cli-$(SUFFIX)
 else
 	@name=$$(basename $(BIN1)); \
 	name=$${name%-$(OS)-*}; \
@@ -55,10 +55,10 @@ else
 endif
 ifeq ($(BUNDLE),1)
 	@cp -R package/macos/kTool.app dist/kTool.app
-	@vtool -arch x86_64 -arch arm64 -set-build-version 1 10.12 26.0 -output dist/plumeimpactor-$(SUFFIX) dist/plumeimpactor-$(SUFFIX)
-	@cp dist/plumeimpactor-$(SUFFIX) dist/kTool.app/Contents/MacOS/Impactor
-	@chmod +x dist/kTool.app/Contents/MacOS/Impactor
-	@strip dist/kTool.app/Contents/MacOS/Impactor
+	@vtool -arch x86_64 -arch arm64 -set-build-version 1 10.12 26.0 -output dist/ktool-$(SUFFIX) dist/ktool-$(SUFFIX)
+	@cp dist/ktool-$(SUFFIX) dist/kTool.app/Contents/MacOS/ktool
+	@chmod +x dist/kTool.app/Contents/MacOS/ktool
+	@strip dist/kTool.app/Contents/MacOS/ktool
 	@VERSION=$$(awk '/\[workspace.package\]/,/^$$/' Cargo.toml | sed -nE 's/version *= *"([^"]*)".*/\1/p'); \
 		/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$VERSION" ./dist/kTool.app/Contents/Info.plist; \
 		/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $$VERSION" ./dist/kTool.app/Contents/Info.plist
@@ -88,8 +88,8 @@ endif
 endif
 	@cargo build --bins --workspace --$(PROFILE)
 	@mkdir -p dist
-	@cp target/$(PROFILE)/plumeimpactor ./dist/kTool-$(SUFFIX)
-	@cp target/$(PROFILE)/plumesign ./dist/plumesign-$(SUFFIX)
+	@cp target/$(PROFILE)/ktool ./dist/kTool-$(SUFFIX)
+	@cp target/$(PROFILE)/ktool-cli ./dist/ktool-cli-$(SUFFIX)
 	@strip dist/kTool-$(SUFFIX)
 ifeq ($(APPIMAGE),1)
 	@wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$(ARCH).AppImage -O /tmp/linuxdeploy.appimage
@@ -120,7 +120,7 @@ ifeq ($(APPIMAGE),1)
 		NO_STRIP=true \
 		/tmp/linuxdeploy.appimage --appimage-extract-and-run \
 			--appdir $(APPIMAGE_APPDIR) \
-			--executable target/$(PROFILE)/plumeimpactor \
+			--executable target/$(PROFILE)/ktool \
 			--desktop-file package/linux/$(ID).desktop \
 			--exclude-library='libglib-2.0.so*' \
 			--exclude-library='libgobject-2.0.so*' \
@@ -142,11 +142,11 @@ windows:
 	@cargo build --bins --workspace --$(PROFILE)
 	@mkdir -p dist
 	@mkdir -p dist/nsis
-	@cp target/$(PROFILE)/plumesign.exe dist/plumesign-$(SUFFIX).exe
-	@cp target/$(PROFILE)/plumeimpactor.exe dist/kTool-$(SUFFIX)-portable.exe
+	@cp target/$(PROFILE)/ktool-cli.exe dist/ktool-cli-$(SUFFIX).exe
+	@cp target/$(PROFILE)/ktool.exe dist/kTool-$(SUFFIX)-portable.exe
 ifeq ($(NSIS),1)
-	@cp target/$(PROFILE)/plumeimpactor.exe dist/nsis/
-	@cp target/$(PROFILE)/plumesign.exe dist/nsis/
+	@cp target/$(PROFILE)/ktool.exe dist/nsis/
+	@cp target/$(PROFILE)/ktool-cli.exe dist/nsis/
 	@cp -r package/windows/* dist/nsis/
 	@VERSION=$$(awk '/\[workspace.package\]/,/^$$/' Cargo.toml | sed -nE 's/version *= *"([^"]*)".*/\1/p'); \
 		makensis -DAPPVERSION=$$VERSION dist/nsis/installer.nsi
@@ -156,8 +156,8 @@ endif
 install:
 ifeq ($(OS),linux)
 ifneq ($(PREFIX),$(APPIMAGE_APPDIR)/usr)
-	@install -Dm755 target/$(PROFILE)/plumesign $(PREFIX)/bin/plumesign
-	@install -Dm755 target/$(PROFILE)/plumeimpactor $(PREFIX)/bin/plumeimpactor
+	@install -Dm755 target/$(PROFILE)/ktool-cli $(PREFIX)/bin/ktool-cli
+	@install -Dm755 target/$(PROFILE)/ktool $(PREFIX)/bin/ktool
 endif
 	@install -Dm644 package/linux/$(ID).desktop $(PREFIX)/share/applications/$(ID).desktop
 	@install -Dm644 package/linux/icons/hicolor/16x16/apps/$(ID).png $(PREFIX)/share/icons/hicolor/16x16/apps/$(ID).png
