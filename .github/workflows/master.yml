@@ -36,6 +36,15 @@ on:
         description: "Create GitHub Release as draft"
         type: boolean
         default: false
+      macos_runner:
+        description: "Primary macOS runner pool (auto-falls back to alternate pool if cancelled in queue)"
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+          - macos-15-intel
+          - macos-26-intel
+        default: macos-15
 
 permissions:
   contents: read
@@ -495,11 +504,11 @@ jobs:
           path: dist/kTool-windows-${{ matrix.arch }}-setup.exe
 
   # ───────────────────────────────────────────────────────────────────────────
-  # 6. macOS (arm64 + x86_64 on ONE macos-26 runner — zero queue competition!)
+  # 6. macOS (arm64 + x86_64 on ONE runner, with automatic pool fallback)
   # ───────────────────────────────────────────────────────────────────────────
   build-macos:
     name: macOS (arm64 + x86_64) · dmg/zip
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     needs: [prepare]
     if: needs.prepare.outputs.run_release == 'true'
     timeout-minutes: 55
@@ -513,7 +522,7 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: macos-rel-universal
+          shared-key: macos-rel-${{ inputs.macos_runner || 'macos-15' }}
 
       - name: Import Developer ID Certificate
         if: env.HAS_CERTIFICATE == 'true'
@@ -533,55 +542,57 @@ jobs:
         env:
           IDENTITY: ${{ env.HAS_CERTIFICATE == 'true' && secrets.DEV_ID_IDENTITY_NAME || '-' }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          mkdir -p dist/out
-          for PAIR in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x86_64"; do
-            TARGET="${PAIR%%:*}"
-            ARCH="${PAIR##*:}"
-            echo "=== Building macOS ${ARCH} (${TARGET}) ==="
-            cargo build --bins --workspace --release --target "$TARGET" --locked
+          APPLE_ID_EMAIL: ${{ secrets.APPLE_ID_EMAIL }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_ID_TEAM: ${{ secrets.APPLE_ID_TEAM }}
+        run: bash .github/scripts/build-macos.sh
 
-            cp "target/${TARGET}/release/ktool" "dist/ktool-macos-${ARCH}"
-            cp "target/${TARGET}/release/ktool-cli" "dist/ktool-cli-macos-${ARCH}"
-            tar -czf "dist/out/ktool-cli-macos-${ARCH}.tar.gz" -C dist "ktool-cli-macos-${ARCH}"
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ktool-macos-all
+          path: dist/out/*
 
-            rm -rf dist/dmg dist/kTool.app
-            mkdir -p dist/dmg
-            cp -R package/macos/kTool.app dist/kTool.app
-            cp "dist/ktool-macos-${ARCH}" dist/kTool.app/Contents/MacOS/ktool
-            chmod +x dist/kTool.app/Contents/MacOS/ktool
-            strip dist/kTool.app/Contents/MacOS/ktool
-            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" ./dist/kTool.app/Contents/Info.plist
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" ./dist/kTool.app/Contents/Info.plist
+  build-macos-fallback:
+    name: macOS Fallback (arm64 + x86_64) · dmg/zip
+    runs-on: ${{ (inputs.macos_runner == 'macos-26') && 'macos-15' || 'macos-26' }}
+    needs: [prepare, build-macos]
+    if: (!cancelled()) && needs.prepare.outputs.run_release == 'true' && needs.build-macos.result == 'cancelled'
+    timeout-minutes: 55
+    env:
+      HAS_CERTIFICATE: ${{ secrets.DEV_ID_P12_BASE64 != '' }}
+      HAS_NOTARY_LOGIN: ${{ secrets.DEV_ID_P12_BASE64 != '' && secrets.APPLE_ID_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-rel-${{ (inputs.macos_runner == 'macos-26') && 'macos-15' || 'macos-26' }}
 
-            mv dist/${{ env.BUNDLE_NAME }}.app dist/dmg/
-            codesign --deep --force --options runtime \
-              --sign "$IDENTITY" dist/dmg/${{ env.BUNDLE_NAME }}.app
+      - name: Import Developer ID Certificate
+        if: env.HAS_CERTIFICATE == 'true'
+        uses: apple-actions/import-codesign-certs@5142e029c445c10ffc7149d172e540235a065466 # v7.0.0
+        with:
+          p12-file-base64: ${{ secrets.DEV_ID_P12_BASE64 }}
+          p12-password: ${{ secrets.DEV_ID_P12_PASSWORD }}
 
-            ditto -c -k --sequesterRsrc --keepParent \
-              "dist/dmg/${{ env.BUNDLE_NAME }}.app" \
-              "dist/out/${{ env.BUNDLE_NAME }}-macos-${ARCH}.zip"
+      - name: Install create-dmg
+        run: brew install create-dmg
 
-            create-dmg \
-              --volname "${{ env.BUNDLE_NAME }}" \
-              --background "package/macos/background.png" \
-              --window-pos 200 120 \
-              --window-size 660 400 \
-              --icon-size 128 \
-              --icon "${{ env.BUNDLE_NAME }}.app" 180 205 \
-              --hide-extension "${{ env.BUNDLE_NAME }}.app" \
-              --app-drop-link 480 205 \
-              "dist/out/${{ env.BUNDLE_NAME }}-macos-${ARCH}.dmg" dist/dmg
+      - name: Sync workspace version
+        if: needs.prepare.outputs.should_bump == 'true'
+        run: python3 .github/scripts/set-version.py "${{ needs.prepare.outputs.version }}"
 
-            if [[ "$HAS_NOTARY_LOGIN" == "true" ]]; then
-              xcrun notarytool submit "dist/out/${{ env.BUNDLE_NAME }}-macos-${ARCH}.dmg" \
-                --apple-id "${{ secrets.APPLE_ID_EMAIL }}" \
-                --password "${{ secrets.APPLE_ID_PASSWORD }}" \
-                --team-id "${{ secrets.APPLE_ID_TEAM }}" --wait
-              xcrun stapler staple "dist/out/${{ env.BUNDLE_NAME }}-macos-${ARCH}.dmg"
-            fi
-          done
-          ls -lh dist/out/
+      - name: Build, bundle, sign & package macOS (arm64 & x86_64)
+        env:
+          IDENTITY: ${{ env.HAS_CERTIFICATE == 'true' && secrets.DEV_ID_IDENTITY_NAME || '-' }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          APPLE_ID_EMAIL: ${{ secrets.APPLE_ID_EMAIL }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_ID_TEAM: ${{ secrets.APPLE_ID_TEAM }}
+        run: bash .github/scripts/build-macos.sh
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -595,8 +606,14 @@ jobs:
   publish-release:
     name: Publish Cross-Platform Release
     runs-on: ubuntu-24.04
-    needs: [prepare, verify-core, build-linux, build-windows-installer, build-macos]
-    if: needs.prepare.outputs.run_release == 'true'
+    needs: [prepare, verify-core, build-linux, build-windows-installer, build-macos, build-macos-fallback]
+    if: >-
+      (!cancelled()) &&
+      needs.prepare.outputs.run_release == 'true' &&
+      needs.verify-core.result == 'success' &&
+      needs.build-linux.result == 'success' &&
+      needs.build-windows-installer.result == 'success' &&
+      (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success')
     timeout-minutes: 15
     permissions:
       contents: write
