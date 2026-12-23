@@ -1,0 +1,20 @@
+[package]
+name = "plume_store"
+description = "Data storage layer for kTool IPA Installer."
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# "fs" is required by store.rs; without it plume_store does not compile standalone
+# (cargo test -p plume_store), hidden today by feature unification in the GUI build.
+tokio = { workspace = true, features = ["fs"] }
+chrono.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+plume_utils = { path = "../plume_utils" }
+plume_core = { path = "../plume_core", features = ["tweaks"] }
+uuid.workspace = true

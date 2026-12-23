@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+
+Name=kTool
+Comment=IPA Installer — Modern cross-platform iOS signer & app store
+Categories=Utility;
+
+Icon=dev.khcrysalis.PlumeImpactor
+Exec=plumeimpactor
+Terminal=false
+StartupWMClass=dev.khcrysalis.PlumeImpactor

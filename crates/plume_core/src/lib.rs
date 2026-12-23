@@ -1,0 +1,115 @@
+#![allow(clippy::all)]
+
+pub mod auth;
+pub mod developer;
+pub mod secrets;
+mod utils;
+
+pub use apple_codesign::{AppleCodesignError, SettingsScope, SigningSettings, UnifiedSigner};
+
+pub use omnisette::{ANISETTE_V3_SERVERS, AnisetteConfiguration, DEFAULT_ANISETTE_URL_V3};
+
+/// Probes an Anisette v3 server's `/v3/client_info` endpoint and returns `(latency_ms, client_info)`.
+pub async fn omnisette_probe_anisette(url: &str) -> Result<(u64, String), omnisette::AnisetteError> {
+    omnisette::remote_anisette_v3::AnisetteClient::probe_server(url).await
+}
+
+pub use utils::{
+    CertificateIdentity, CertificateInfo, MachO, MachOExt, MobileProvision, ProvisionInfo,
+    write_private,
+};
+
+use thiserror::Error as ThisError;
+#[derive(Debug, ThisError)]
+pub enum Error {
+    #[error("Executable not found")]
+    BundleExecutableMissing,
+    #[error("Entitlements not found")]
+    ProvisioningEntitlementsUnknown,
+    #[error("Missing certificate PEM data")]
+    CertificatePemMissing,
+    #[error("Could not use the system keychain: {0}")]
+    Keychain(String),
+    #[error("The saved session of {0} is missing. Sign in again")]
+    SessionMissing(String),
+    #[error("Certificate error: {0}")]
+    Certificate(String),
+    #[error("Developer API error {result_code} (HTTP {http_code:?}): {message} [URL: {url}]")]
+    DeveloperApi {
+        url: String,
+        result_code: i64,
+        http_code: Option<u16>,
+        message: String,
+    },
+    /// We don't print out the response content because it generally does not matter too much,
+    /// and if we display this in a menu then it will probably be way too big.
+    /// I leave it in for ease of debugging.
+    #[error("HTTP request error {status} attempting to connect to {url}")]
+    GeneralHttpError {
+        url: String,
+        status: u16,
+        // body: String,
+    },
+    #[error("Request to developer session failed")]
+    DeveloperSessionRequestFailed,
+    #[error("Authentication SRP error {0}: {1}")]
+    AuthSrpWithMessage(i64, String),
+    #[error("Authentication extra step required: {0}")]
+    ExtraStep(String),
+    #[error("Bad 2FA code")]
+    Bad2faCode,
+    #[error("Failed to parse")]
+    Parse, // TODO: better parsing errors
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("Plist error: {0}")]
+    Plist(#[from] plist::Error),
+    #[error("Codesign error: {0}")]
+    Codesign(#[from] apple_codesign::AppleCodesignError),
+    #[error("CodeSignBuilder error: {0}")]
+    CodeSignBuilder(#[from] apple_codesign::UniversalMachOError),
+    #[error("Certificate PEM error: {0}")]
+    Pem(#[from] pem::PemError),
+    #[error("X509 certificate error: {0}")]
+    X509(#[from] x509_certificate::X509CertificateError),
+    #[error("Reqwest error: {0}")]
+    Reqwest(#[from] reqwest::Error),
+    #[error("Anisette error: {0}")]
+    Anisette(#[from] omnisette::AnisetteError),
+    #[error("Serde JSON error: {0}")]
+    SerdeJson(#[from] serde_json::Error),
+    #[error("RSA error: {0}")]
+    Rsa(#[from] rsa::Error),
+    #[error("PKCS1 RSA error: {0}")]
+    PKCS1(#[from] rsa::pkcs1::Error),
+    #[error("PKCS8 RSA error: {0}")]
+    PKCS8(#[from] rsa::pkcs8::Error),
+    #[error("RCGen error: {0}")]
+    RcGen(#[from] rcgen::Error),
+    #[error("AES-GCM error: {0}")]
+    AesGcm(#[from] aes_gcm::Error),
+    #[error("AES-GCM slice error: {0}")]
+    Slice(#[from] std::array::TryFromSliceError),
+    #[error("Invalid key length for AES-GCM: {0}")]
+    SHA2(#[from] sha2::digest::InvalidLength),
+}
+
+pub fn client() -> Result<reqwest::Client, Error> {
+    use std::time::Duration;
+    const APPLE_ROOT: &[u8] = include_bytes!("./apple_root.der");
+    // Apple's gsa.apple.com sends `Keep-Alive: timeout=30`, so keeping pooled
+    // connections idle past ~12s causes stale-socket "error sending request"
+    // failures during 2FA waits.
+    let client = reqwest::ClientBuilder::new()
+        .add_root_certificate(reqwest::Certificate::from_der(APPLE_ROOT)?)
+        .pool_idle_timeout(Duration::from_secs(12))
+        .tcp_keepalive(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(30))
+        // uncomment when debugging w/ charles proxy
+        // .danger_accept_invalid_certs(true)
+        .http1_title_case_headers()
+        .build()?;
+
+    Ok(client)
+}
