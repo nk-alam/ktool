@@ -1,14 +1,6 @@
 name: MasterFlow
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - "v*"
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       mode:
@@ -20,7 +12,7 @@ on:
           - ci
         default: release
       bump_version:
-        description: "Auto-increment release version from latest tag/Cargo.toml (choose 'none' to keep current version)"
+        description: "Change release version? Choose patch/minor/major to auto-increment, or 'none' to keep current version"
         type: choice
         options:
           - patch
@@ -50,7 +42,7 @@ permissions:
 
 concurrency:
   group: masterflow-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: false
 
 env:
   DEBIAN_FRONTEND: noninteractive
@@ -280,7 +272,7 @@ jobs:
 
   # ───────────────────────────────────────────────────────────────────────────
   # 3. Linux Packages (.deb, .rpm, .pkg.tar.zst, .appimage, .tar.gz)
-  #    Runs on push to main, v* tags, and workflow_dispatch (linux / release)
+  #    Runs on workflow_dispatch (linux / release)
   # ───────────────────────────────────────────────────────────────────────────
   build-linux:
     name: Linux (${{ matrix.arch }}) · deb/rpm/arch/AppImage
