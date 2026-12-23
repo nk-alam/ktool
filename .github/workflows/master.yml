@@ -1,95 +1,214 @@
-name: Release (All Platforms)
+name: MasterFlow
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
-      create_release:
-        description: "Publish downloadable GitHub Release"
-        type: boolean
-        default: true
+      mode:
+        description: "Pipeline mode (ci = tests + smoke, linux = tests + Linux packages, release = full all-OS build & GitHub Release)"
+        type: choice
+        options:
+          - release
+          - linux
+          - ci
+        default: release
       version:
-        description: "Version override (optional, e.g. 2.0.0 — defaults to Cargo.toml)"
+        description: "Version override for release (optional, e.g. 2.0.0 — defaults to Cargo.toml)"
         type: string
         default: ""
       prerelease:
-        description: "Mark release as pre-release"
+        description: "Mark GitHub Release as pre-release"
         type: boolean
         default: false
       draft:
-        description: "Create release as draft"
+        description: "Create GitHub Release as draft"
         type: boolean
         default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: masterflow-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+
 env:
+  DEBIAN_FRONTEND: noninteractive
   BINARY_NAME: ktool
   BINARY_NAME_CLI: ktool-cli
   BUNDLE_NAME: kTool
   NFPM_VERSION: "2.49.2"
+  CARGO_TERM_COLOR: always
 
 jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # 1. Resolve pipeline mode, version, and tag
+  # ───────────────────────────────────────────────────────────────────────────
   prepare:
-    name: Prepare & Verify Metadata
+    name: Prepare & Plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     outputs:
-      version: ${{ steps.meta.outputs.version }}
-      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      run_linux_pkgs: ${{ steps.plan.outputs.run_linux_pkgs }}
+      run_release: ${{ steps.plan.outputs.run_release }}
+      run_full_ci_matrix: ${{ steps.plan.outputs.run_full_ci_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Resolve version & validate tag
-        id: meta
+      - name: Compute plan & version
+        id: plan
         run: |
-          CARGO_VERSION=$(awk '/\[workspace.package\]/,/^$/' Cargo.toml | sed -nE 's/^version *= *"([^"]*)".*/\1/p')
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.version }}" ]]; then
-            VERSION="${{ inputs.version }}"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+          CARGO_VER=$(awk '/\[workspace.package\]/,/^$/' Cargo.toml | sed -nE 's/^version *= *"([^"]*)".*/\1/p')
+          VERSION="$CARGO_VER"
+          RUN_LINUX_PKGS="false"
+          RUN_RELEASE="false"
+          RUN_FULL_CI="true"
+
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG_VER="${GITHUB_REF_NAME#v}"
-            if [[ "$TAG_VER" != "$CARGO_VERSION" ]]; then
-              echo "::warning::Tag v${TAG_VER} differs from Cargo.toml version ${CARGO_VERSION}; using tag version."
+            if [[ "$TAG_VER" != "$CARGO_VER" ]]; then
+              echo "::warning::Tag v${TAG_VER} differs from Cargo.toml version ${CARGO_VER}; using tag version."
             fi
             VERSION="$TAG_VER"
-          else
-            VERSION="$CARGO_VERSION"
+            RUN_LINUX_PKGS="true"
+            RUN_RELEASE="true"
+            # Avoid competing with build-macos for the single macOS runner slot during releases.
+            RUN_FULL_CI="false"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            if [[ -n "${{ inputs.version }}" ]]; then
+              VERSION="${{ inputs.version }}"
+            fi
+            case "${{ inputs.mode }}" in
+              release)
+                RUN_LINUX_PKGS="true"
+                RUN_RELEASE="true"
+                RUN_FULL_CI="false"
+                ;;
+              linux)
+                RUN_LINUX_PKGS="true"
+                RUN_FULL_CI="true"
+                ;;
+              ci)
+                RUN_FULL_CI="true"
+                ;;
+            esac
+          elif [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+            RUN_LINUX_PKGS="true"
+            RUN_FULL_CI="true"
           fi
-          VERSION="${VERSION#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Resolved release version: $VERSION (tag: v$VERSION)"
 
-  test-gate:
-    name: Test Gate (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
+          VERSION="${VERSION#v}"
+          {
+            echo "version=$VERSION"
+            echo "tag=v$VERSION"
+            echo "run_linux_pkgs=$RUN_LINUX_PKGS"
+            echo "run_release=$RUN_RELEASE"
+            echo "run_full_ci_matrix=$RUN_FULL_CI"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Plan -> version=$VERSION tag=v$VERSION linux_pkgs=$RUN_LINUX_PKGS release=$RUN_RELEASE full_ci=$RUN_FULL_CI"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 2. Tests & packaging smoke checks (single unified gate — no duplicate runs!)
+  # ───────────────────────────────────────────────────────────────────────────
+  verify-core:
+    name: Test & Lint (Linux)
+    runs-on: ubuntu-24.04
+    needs: [prepare]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-linux-x64
 
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
+      - name: Install Linux build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libglib2.0-dev libsecret-1-dev libgtk-3-dev libxkbcommon-dev libxdo-dev libappindicator3-dev
+          timeout 300 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          timeout 300 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            dpkg-dev libglib2.0-dev libsecret-1-dev libgtk-3-dev libxkbcommon-dev libxdo-dev libappindicator3-dev
+
+      - name: Check workspace binaries
+        run: cargo check --bins --workspace --locked
 
       - name: Run unit tests
         run: cargo test --workspace --exclude omnisette --exclude ktool_gestalt --locked
 
+      - name: Debian (.deb) packaging smoke test
+        run: |
+          STUB_DIR=$(mktemp -d)
+          printf '#!/bin/sh\nexit 0\n' > "$STUB_DIR/ktool"
+          printf '#!/bin/sh\nexit 0\n' > "$STUB_DIR/ktool-cli"
+          chmod 755 "$STUB_DIR/ktool" "$STUB_DIR/ktool-cli"
+          chmod +x package/linux/build-deb.sh package/linux/postinst.sh
+          ./package/linux/build-deb.sh "${{ needs.prepare.outputs.version }}" amd64 "$STUB_DIR" dist
+          dpkg-deb --contents "dist/kTool_${{ needs.prepare.outputs.version }}_amd64.deb" | grep -q './usr/bin/ktool'
+          dpkg-deb --contents "dist/kTool_${{ needs.prepare.outputs.version }}_amd64.deb" | grep -q './usr/share/applications/io.github.nkalam.kTool.desktop'
+          rm -rf "$STUB_DIR" dist
+
+  verify-windows-and-macos:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    needs: [prepare]
+    if: needs.prepare.outputs.run_full_ci_matrix == 'true'
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ matrix.os }}
+
+      - name: Check workspace binaries
+        run: cargo check --bins --workspace --locked
+
+      - name: Run unit tests
+        run: cargo test --workspace --exclude omnisette --exclude ktool_gestalt --locked
+
+  verify-nsis-stub:
+    name: Windows NSIS Smoke Test
+    runs-on: windows-latest
+    needs: [prepare]
+    if: needs.prepare.outputs.run_release != 'true'
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install NSIS
+        run: choco install nsis.portable --no-progress -y
+
+      - name: Build & smoke-test stub installer
+        run: |
+          mkdir dist\nsis
+          copy package\windows\* dist\nsis\
+          copy $env:SystemRoot\System32\where.exe dist\nsis\ktool.exe
+          copy $env:SystemRoot\System32\where.exe dist\nsis\ktool-cli.exe
+          makensis /WX /DAPPVERSION=${{ needs.prepare.outputs.version }} dist\nsis\installer.nsi
+          package\windows\test-installer.ps1 -Setup (Resolve-Path dist\nsis\installer.exe)
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 3. Linux Packages (.deb, .rpm, .pkg.tar.zst, .appimage, .tar.gz)
+  #    Runs on push to main, v* tags, and workflow_dispatch (linux / release)
+  # ───────────────────────────────────────────────────────────────────────────
   build-linux:
     name: Linux (${{ matrix.arch }}) · deb/rpm/arch/AppImage
     runs-on: ${{ matrix.os }}
     needs: [prepare]
+    if: needs.prepare.outputs.run_linux_pkgs == 'true'
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -109,18 +228,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-rel-${{ matrix.arch }}
 
-      - name: Install system dependencies
+      - name: Install Linux dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          timeout 300 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          timeout 300 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
             dpkg-dev flatpak flatpak-builder libglib2.0-dev libsecret-1-dev \
             libgtk-3-dev libpng-dev libjpeg-dev libgl1-mesa-dev libglu1-mesa-dev \
             libxkbcommon-dev libexpat1-dev libtiff-dev libxdo-dev libappindicator3-dev
 
       - name: Install nFPM (RPM / Arch packaging)
         run: |
-          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_${{ matrix.nfpm_tar_arch }}.tar.gz" \
+          curl -fsSL --retry 5 "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_${{ matrix.nfpm_tar_arch }}.tar.gz" \
             | sudo tar -xz -C /usr/local/bin nfpm
           nfpm --version
 
@@ -145,8 +266,7 @@ jobs:
           STAGE=$(mktemp -d)
           PKG_DIR="$STAGE/kTool-linux-${{ matrix.arch }}"
           mkdir -p "$PKG_DIR"
-          cp target/release/ktool target/release/ktool-cli "$PKG_DIR/"
-          cp README.md LICENSE "$PKG_DIR/"
+          cp target/release/ktool target/release/ktool-cli README.md LICENSE "$PKG_DIR/"
           cp package/linux/io.github.nkalam.kTool.desktop "$PKG_DIR/"
           cp package/linux/icons/hicolor/256x256/apps/io.github.nkalam.kTool.png "$PKG_DIR/ktool.png"
           tar -czf "dist/kTool-linux-${{ matrix.arch }}.tar.gz" -C "$STAGE" "kTool-linux-${{ matrix.arch }}"
@@ -155,7 +275,7 @@ jobs:
       - name: Verify generated Linux packages
         run: |
           ls -lh dist/
-          dpkg-deb --contents "dist/kTool_${{ needs.prepare.outputs.version }}_${{ matrix.deb_arch }}.deb" | head -n 30
+          dpkg-deb --contents "dist/kTool_${{ needs.prepare.outputs.version }}_${{ matrix.deb_arch }}.deb" | head -n 25
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -169,11 +289,15 @@ jobs:
             dist/*.tar.gz
             dist/ktool-cli-*
 
+  # ───────────────────────────────────────────────────────────────────────────
+  # 4. Windows Binaries & Portable .zip (x86_64, x86, arm64) — Release only
+  # ───────────────────────────────────────────────────────────────────────────
   build-windows:
     name: Windows (${{ matrix.arch }}) · exe/zip
     runs-on: ${{ matrix.runner }}
     needs: [prepare]
-    timeout-minutes: 45
+    if: needs.prepare.outputs.run_release == 'true'
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -193,12 +317,15 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: win-rel-${{ matrix.arch }}
 
       - name: Install mingw-w64 & zip (x86_64/x86)
         if: matrix.arch == 'x86_64' || matrix.arch == 'x86'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mingw-w64 nasm zip
+          timeout 300 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          timeout 300 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            mingw-w64 nasm zip
 
       - name: Build binaries & portable .zip (Linux cross-compile)
         if: matrix.arch != 'arm64'
@@ -233,10 +360,14 @@ jobs:
             dist/*.exe
             dist/*.zip
 
+  # ───────────────────────────────────────────────────────────────────────────
+  # 5. Windows NSIS Installers (x86_64, x86, arm64) + real-binary smoke test
+  # ───────────────────────────────────────────────────────────────────────────
   build-windows-installer:
     name: Windows Installer (${{ matrix.arch }}) · setup.exe
     runs-on: windows-latest
     needs: [prepare, build-windows]
+    if: needs.prepare.outputs.run_release == 'true'
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -252,7 +383,7 @@ jobs:
           path: dist
 
       - name: Install NSIS
-        run: choco install nsis.portable
+        run: choco install nsis.portable --no-progress -y
 
       - name: Build NSIS setup.exe
         run: |
@@ -273,10 +404,14 @@ jobs:
           name: ktool-windows-installer-${{ matrix.arch }}
           path: dist/kTool-windows-${{ matrix.arch }}-setup.exe
 
+  # ───────────────────────────────────────────────────────────────────────────
+  # 6. macOS (arm64 + x86_64 on ONE macos-15 runner — zero queue competition!)
+  # ───────────────────────────────────────────────────────────────────────────
   build-macos:
     name: macOS (arm64 + x86_64) · dmg/zip
     runs-on: macos-15
     needs: [prepare]
+    if: needs.prepare.outputs.run_release == 'true'
     timeout-minutes: 55
     env:
       HAS_CERTIFICATE: ${{ secrets.DEV_ID_P12_BASE64 != '' }}
@@ -287,6 +422,8 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-rel-universal
 
       - name: Import Developer ID Certificate
         if: env.HAS_CERTIFICATE == 'true'
@@ -358,10 +495,14 @@ jobs:
           name: ktool-macos-all
           path: dist/out/*
 
-  release:
+  # ───────────────────────────────────────────────────────────────────────────
+  # 7. Publish Release + SHA256SUMS + SLSA Provenance + Metainfo
+  # ───────────────────────────────────────────────────────────────────────────
+  publish-release:
     name: Publish Cross-Platform Release
     runs-on: ubuntu-24.04
-    needs: [prepare, test-gate, build-linux, build-windows-installer, build-macos]
+    needs: [prepare, verify-core, build-linux, build-windows-installer, build-macos]
+    if: needs.prepare.outputs.run_release == 'true'
     timeout-minutes: 15
     permissions:
       contents: write
@@ -375,7 +516,7 @@ jobs:
         with:
           path: prepare/
 
-      - name: Collect release assets & generate SHA256SUMS.txt
+      - name: Collect assets & generate SHA256SUMS.txt
         run: |
           mkdir -p upload
           find prepare -type f \( \
@@ -431,13 +572,11 @@ jobs:
           cat release-notes.md
 
       - name: Attest build provenance (SLSA)
-        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.create_release
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: "upload/*"
 
       - name: Publish GitHub Release
-        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.create_release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v3.0.2
         with:
           name: "kTool ${{ needs.prepare.outputs.tag }}"
@@ -450,3 +589,17 @@ jobs:
           draft: ${{ inputs.draft || false }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update AppStream metainfo (if present)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ -x ./update_meta.sh ]]; then
+            timeout 120 sudo apt-get -o Acquire::Retries=5 update
+            timeout 120 sudo apt-get install -y --no-install-recommends jq libxml2-utils
+            ./update_meta.sh || true
+            if [[ -f upload/io.github.nkalam.kTool.metainfo.xml ]]; then
+              gh release upload "${{ needs.prepare.outputs.tag }}" upload/io.github.nkalam.kTool.metainfo.xml --clobber
+            fi
+          fi

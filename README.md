@@ -5,7 +5,7 @@
   <p>Install iOS <code>.ipa</code> and <code>.tipa</code> apps with <strong>no mandatory Apple ID login</strong> using offline <code>.p12</code> certificates, App Store Connect API (<code>.p8</code>), built-in CSR / <code>.p12</code> key creation, Ad-Hoc signing, direct install, or optional Apple ID with 2FA and 7-day auto-refresh.</p>
 
   <p>
-    <a href="https://github.com/nk-alam/ktool/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/nk-alam/ktool/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
+    <a href="https://github.com/nk-alam/ktool/actions/workflows/master.yml"><img src="https://img.shields.io/github/actions/workflow/status/nk-alam/ktool/master.yml?branch=main&style=flat-square&label=MasterFlow" alt="MasterFlow CI status" /></a>
     <a href="https://github.com/nk-alam/ktool/releases"><img src="https://img.shields.io/github/v/release/nk-alam/ktool?style=flat-square&color=2563eb&include_prereleases" alt="Latest release" /></a>
     <a href="https://github.com/nk-alam/ktool/stargazers"><img src="https://img.shields.io/github/stars/nk-alam/ktool?style=flat-square&color=f59e0b" alt="GitHub stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>

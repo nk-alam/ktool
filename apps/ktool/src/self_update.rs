@@ -65,7 +65,7 @@ impl Installation {
         }
     }
 
-    /// The file of a release that updates this installation. Named by `release.yml`.
+    /// The file of a release that updates this installation. Named by `master.yml`.
     pub fn asset_name(&self) -> String {
         let arch = std::env::consts::ARCH;
         let arm64 = if arch == "aarch64" { "arm64" } else { arch };
