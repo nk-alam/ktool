@@ -27,7 +27,7 @@
       <animate attributeName="x" from="-320" to="1220" dur="6.2s" repeatCount="indefinite"/>
     </rect>
 
-    <text class="mono" x="34" y="34" font-size="11" font-weight="600" fill="#818cf8" letter-spacing="1.4">RUST EDITION 2024 ARCHITECTURE</text>
+    <text class="mono" x="34" y="34" font-size="11" font-weight="600" fill="#818cf8" letter-spacing="1.4">RUST ARCHITECTURE</text>
     <text class="sans" x="34" y="57" font-size="19" font-weight="700" fill="#f8fafc">Core Stack &amp; Verified Crates</text>
 
     <!-- Col 1 -->
@@ -38,11 +38,11 @@
       <text class="sans" x="36" y="32" font-size="14" font-weight="700" fill="#93c5fd">UI &amp; Graphics</text>
       <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
       <g class="sans" font-size="13" fill="#e2e8f0">
-        <text x="18" y="75" font-weight="600">iced 0.14</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#60a5fa">GUI + SVG</text>
-        <text x="18" y="103" font-weight="600">wgpu 27.0</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">GPU render</text>
-        <text x="18" y="131" font-weight="600">tiny-skia 0.11</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">2D canvas</text>
+        <text x="18" y="75" font-weight="600">iced</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#60a5fa">GUI + SVG</text>
+        <text x="18" y="103" font-weight="600">wgpu</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">GPU render</text>
+        <text x="18" y="131" font-weight="600">tiny-skia</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">2D canvas</text>
         <text x="18" y="159" font-weight="600">Lucide SVGs</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">Vector UI</text>
-        <text x="18" y="187" font-weight="600">rust-i18n 4.2</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#60a5fa">15 locales</text>
+        <text x="18" y="187" font-weight="600">rust-i18n</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#60a5fa">15 locales</text>
       </g>
     </g>
 
@@ -55,10 +55,10 @@
       <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
       <g class="sans" font-size="13" fill="#e2e8f0">
         <text x="18" y="75" font-weight="600">idevice</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#a78bfa">USB / Wi-Fi</text>
-        <text x="18" y="103" font-weight="600">apple-codesign</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">v0.29 fork</text>
-        <text x="18" y="131" font-weight="600">omnisette</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">Anisette v3</text>
-        <text x="18" y="159" font-weight="600">goblin 0.9</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">Mach-O</text>
-        <text x="18" y="187" font-weight="600">plist 1.8 / zip 8.6</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#a78bfa">IPA pkg</text>
+        <text x="18" y="103" font-weight="600">apple-codesign</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">fork</text>
+        <text x="18" y="131" font-weight="600">omnisette</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">Anisette</text>
+        <text x="18" y="159" font-weight="600">goblin</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">Mach-O</text>
+        <text x="18" y="187" font-weight="600">plist / zip</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#a78bfa">IPA pkg</text>
       </g>
     </g>
 
@@ -70,11 +70,11 @@
       <text class="sans" x="36" y="32" font-size="14" font-weight="700" fill="#7dd3fc">Security &amp; Async</text>
       <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
       <g class="sans" font-size="13" fill="#e2e8f0">
-        <text x="18" y="75" font-weight="600">tokio 1.43</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#38bdf8">multi-rt</text>
-        <text x="18" y="103" font-weight="600">reqwest 0.13</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">rustls 0.23</text>
-        <text x="18" y="131" font-weight="600">keyring 3.6</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">OS secrets</text>
-        <text x="18" y="159" font-weight="600">rsa 0.9 / p256 0.13</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">CSR / JWT</text>
-        <text x="18" y="187" font-weight="600">rcgen / p12-keystore</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#38bdf8">Pure Rust</text>
+        <text x="18" y="75" font-weight="600">tokio</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#38bdf8">multi-rt</text>
+        <text x="18" y="103" font-weight="600">reqwest</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">rustls</text>
+        <text x="18" y="131" font-weight="600">keyring</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">OS secrets</text>
+        <text x="18" y="159" font-weight="600">rsa / p256</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">CSR / JWT</text>
+        <text x="18" y="187" font-weight="600">rcgen / p12-keystore</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#38bdf8">OCSP / P12</text>
       </g>
     </g>
 
@@ -86,9 +86,9 @@
       <text class="sans" x="36" y="32" font-size="14" font-weight="700" fill="#6ee7b7">CLI &amp; Release</text>
       <line x1="18" y1="47" x2="250" y2="47" stroke="#1e293b"/>
       <g class="sans" font-size="13" fill="#e2e8f0">
-        <text x="18" y="75" font-weight="600">clap 4.5</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#34d399">ktool-cli</text>
+        <text x="18" y="75" font-weight="600">clap</text><text class="mono" x="250" y="75" text-anchor="end" font-size="11" fill="#34d399">ktool-cli</text>
         <text x="18" y="103" font-weight="600">tray-icon / rfd</text><text class="mono" x="250" y="103" text-anchor="end" font-size="11" fill="#64748b">Desktop API</text>
-        <text x="18" y="131" font-weight="600">nFPM 2.49 / NSIS</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">deb/rpm/exe</text>
+        <text x="18" y="131" font-weight="600">nFPM / NSIS</text><text class="mono" x="250" y="131" text-anchor="end" font-size="11" fill="#64748b">deb/rpm/exe</text>
         <text x="18" y="159" font-weight="600">create-dmg</text><text class="mono" x="250" y="159" text-anchor="end" font-size="11" fill="#64748b">macOS dmg</text>
         <text x="18" y="187" font-weight="600">SLSA Attestation</text><text class="mono" x="250" y="187" text-anchor="end" font-size="11" fill="#34d399">SHA-256</text>
       </g>

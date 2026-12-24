@@ -140,9 +140,9 @@
     </g>
 
     <!-- Eyebrow Pill -->
-    <rect x="234" y="66" width="218" height="26" rx="13" fill="#0e1b35" stroke="#2563eb" stroke-opacity="0.65"/>
+    <rect x="234" y="66" width="166" height="26" rx="13" fill="#0e1b35" stroke="#2563eb" stroke-opacity="0.65"/>
     <circle class="live" cx="249" cy="79" r="3.8" fill="#34d399" filter="url(#softGlow)"/>
-    <text class="mono" x="261" y="83" font-size="11" font-weight="600" fill="#93c5fd" letter-spacing="0.5">v2.0.1 · MIT OPEN SOURCE</text>
+    <text class="mono" x="261" y="83" font-size="11" font-weight="600" fill="#93c5fd" letter-spacing="0.5">MIT OPEN SOURCE</text>
 
     <!-- Title + IPA Installer Badge -->
     <text class="sans" x="232" y="152" font-size="66" font-weight="800" fill="url(#wordmark)" letter-spacing="-1.6">kTool</text>
@@ -151,7 +151,7 @@
 
     <!-- Subtitle -->
     <text class="sans" x="234" y="191" font-size="19.5" font-weight="500" fill="#e2e8f0">Cross-platform iOS IPA signer, sideloader &amp; dynamic Apps Store</text>
-    <text class="sans" x="234" y="218" font-size="14" fill="#94a3b8">Native Rust + iced 0.14 desktop app &amp; CLI for Linux, macOS, and Windows.</text>
+    <text class="sans" x="234" y="218" font-size="14" fill="#94a3b8">Native Rust + iced desktop app &amp; CLI for Linux, macOS, and Windows.</text>
 
     <!-- Symmetric Feature Pills (total width 1036 = 1200 - 2*82) -->
     <g transform="translate(82, 258)">
@@ -159,7 +159,7 @@
       <g transform="translate(18, 10) scale(0.82)" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>
       </g>
-      <text class="sans" x="47" y="25" font-size="13.2" font-weight="600" fill="#e2e8f0">No Apple ID Required</text>
+      <text class="sans" x="47" y="25" font-size="13.2" font-weight="600" fill="#e2e8f0">Apple ID &amp; Offline Certs</text>
 
       <rect class="chip" x="252" y="0" width="246" height="40" rx="10"/>
       <g transform="translate(270, 10) scale(0.82)" fill="none" stroke="#60a5fa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -171,7 +171,7 @@
       <g transform="translate(532, 10) scale(0.82)" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5L20 3"/><path d="M16 7l3 3"/><path d="M18 5l2.5 2.5"/>
       </g>
-      <text class="sans" x="561" y="25" font-size="13.2" font-weight="600" fill="#e2e8f0">.p12 · .p8 · CSR · Ad-Hoc</text>
+      <text class="sans" x="561" y="25" font-size="13.2" font-weight="600" fill="#e2e8f0">.p12 · OCSP · .p8 · Ad-Hoc</text>
 
       <rect class="chip" x="780" y="0" width="256" height="40" rx="10"/>
       <g transform="translate(798, 10) scale(0.82)" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">

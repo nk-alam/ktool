@@ -23,7 +23,7 @@
     <a href="#faq"><strong>FAQ</strong></a>
   </p>
 
-  <p><strong>kTool</strong> is a free, open-source <strong>iOS IPA installer</strong>, <strong>IPA signer</strong>, and <strong>sideloading tool</strong> for <strong>Linux, macOS, and Windows</strong> — built natively in Rust + <code>iced</code> 0.14 with no forced Apple ID login.</p>
+  <p><strong>kTool</strong> is a free, open-source <strong>iOS IPA installer</strong>, <strong>IPA signer</strong>, and <strong>sideloading tool</strong> for <strong>Linux, macOS, and Windows</strong> — built natively in Rust + <code>iced</code> with Apple ID first and optional offline certificate signing.</p>
 
 </div>
 
@@ -32,9 +32,9 @@
 ## Preview
 
 <div align="center">
-  <img src="docs/screenshots/ktool-install-dark.png" width="86%" alt="kTool v2.0.1 desktop app — Install screen on Linux Wayland with dark theme and Lucide SVG icons" />
+  <img src="docs/screenshots/ktool-install-dark.png" width="86%" alt="kTool desktop app — Install screen on Linux with dark theme and Lucide SVG icons" />
   <br />
-  <sub><em>kTool <strong>v2.0.1</strong> running natively on Linux (Wayland) — zero Electron, native GPU rendering, Dark / Light / System themes.</em></sub>
+  <sub><em>kTool running natively on Linux — zero Electron, native GPU rendering, Dark / Light / System themes.</em></sub>
 </div>
 
 <img src="docs/assets/divider.svg" width="100%" alt="" />
@@ -49,7 +49,7 @@
 
 | Area | Highlights |
 | --- | --- |
-| **Flexible Signing** | Offline `.p12` + `.mobileprovision`, App Store Connect `.p8` API (ES256 JWT), pure-Rust RSA-2048 CSR & `.p12` builder, Ad-Hoc (TrollStore / jailbreak), Direct Install, optional Apple ID + 2FA, and re-signed `.ipa` export |
+| **Flexible Signing** | **Apple ID + 2FA** (primary), optional offline `.p12` + `.mobileprovision` with **pure-Rust live Apple OCSP revocation checking**, App Store Connect `.p8` API (ES256 JWT), RSA-2048 CSR & `.p12` builder, Ad-Hoc (TrollStore / jailbreak), Direct Install, and re-signed `.ipa` export |
 | **Dynamic Apps Store** | AltStore / SideStore / Feather / KSign-compatible HTTPS JSON feeds, local rounded icon cache (PNG/JPEG/WebP), App Details modal, version picker, search, filters, loading spinners, and live source management in **Settings → Sources** |
 | **Device & Tweak Tools** | Bundle ID / name / version / entitlement patching, `.deb` / `.dylib` / `.framework` / `.bundle` / `.appex` injection, automatic `misagent` profile install, batch multi-device queues, pairing files, live console logs, and iOS error diagnostics (`0xe8008015`–`0xe8008021`) |
 | **Native Experience** | Responsive 1/2/3-column layout, WCAG AA Dark / Light / System themes, Lucide vector SVGs, idle-zero ~30 fps animation clock, loopback browser sign-in (`127.0.0.1` HTTP + SSE + CSRF), `ktool-cli`, and 15 languages (`rust-i18n`) |
@@ -58,12 +58,12 @@
 
 | Method | Apple ID | Anisette / 2FA | Best For |
 | --- | :---: | :---: | --- |
-| **Offline `.p12` + `.mobileprovision`** | No | No | Personal, Dev, Ad-Hoc, or Enterprise certs (KSign / ESign / Feather style) |
-| **App Store Connect API (`.p8`)** | No | No | Paid Apple Developer teams |
-| **Built-in CSR & `.p12` Builder** | No | No | Generating RSA-2048 keys & packing `.cer` → `.p12` without a Mac |
-| **Ad-Hoc Sign** | No | No | TrollStore, CoreTrust, jailbroken iOS, AppSync Unified |
-| **Direct / No-Modify Install** | No | No | Already-signed `.ipa` / `.tipa` files over USB or Wi-Fi |
-| **Apple ID (Free 7-day / Paid)** | Optional | Yes | Standard sideloading with 2FA, Anisette v3 failover & refresh tracking |
+| **Apple ID (Free 7-day / Paid)** | **Primary** | Yes | Standard sideloading with redesigned 2FA, Anisette v3 failover & refresh tracking |
+| **Offline `.p12` + `.mobileprovision`** | Optional | No | Dev, Ad-Hoc, or Enterprise certs with live OCSP check & automatic extension cleanup |
+| **App Store Connect API (`.p8`)** | Optional | No | Paid Apple Developer teams |
+| **Built-in CSR & `.p12` Builder** | Optional | No | Generating RSA-2048 keys & packing `.cer` → `.p12` without a Mac |
+| **Ad-Hoc Sign** | Optional | No | TrollStore, CoreTrust, jailbroken iOS, AppSync Unified |
+| **Direct / No-Modify Install** | Optional | No | Already-signed `.ipa` / `.tipa` files over USB or Wi-Fi |
 
 > Stock iOS requires a certificate issued by **Apple Root CA** with a matching, non-revoked `.mobileprovision` profile. Self-signed keys only work on TrollStore or jailbroken devices.
 
