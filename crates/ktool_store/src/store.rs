@@ -500,6 +500,22 @@ impl AccountStore {
         Ok(())
     }
 
+    pub fn update_cert_revocation_sync(
+        &mut self,
+        id: &str,
+        status: String,
+        detail: Option<String>,
+        checked_at: String,
+    ) -> Result<(), Error> {
+        if let Some(cert) = self.cert_profiles.iter_mut().find(|c| c.id == id) {
+            cert.revocation_status = Some(status);
+            cert.revocation_detail = detail;
+            cert.revocation_checked_at = Some(checked_at);
+            self.save_sync()?;
+        }
+        Ok(())
+    }
+
     pub fn remove_cert_profile_sync(&mut self, id: &str) -> Result<(), Error> {
         if let Some(pos) = self.cert_profiles.iter().position(|c| c.id == id) {
             let removed = self.cert_profiles.remove(pos);

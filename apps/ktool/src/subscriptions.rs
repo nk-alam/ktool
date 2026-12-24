@@ -500,6 +500,32 @@ pub(crate) async fn run_installation(
                     cert_info.expires_at
                 ));
             }
+            let ocsp = ktool_core::check_revocation(&identity).await;
+            let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+            if !matches!(ocsp, ktool_core::RevocationStatus::Unknown(_)) {
+                let store_path = crate::defaults::get_data_path().join("accounts.json");
+                if let Ok(mut mut_store) =
+                    ktool_store::AccountStore::load(&Some(store_path)).await
+                {
+                    let _ = mut_store.update_cert_revocation_sync(
+                        &cert_profile.id,
+                        ocsp.code().to_string(),
+                        ocsp.detail(),
+                        today,
+                    );
+                }
+            }
+            if let ktool_core::RevocationStatus::Revoked { reason, revoked_at } = ocsp {
+                return Err(format!(
+                    "Selected certificate '{}' is revoked by Apple ({}{}). iOS will reject it with 0xe8008018. Import a valid, non-revoked certificate or sign in with Apple ID.",
+                    cert_info.common_name,
+                    reason.as_deref().unwrap_or("revoked"),
+                    revoked_at
+                        .as_deref()
+                        .map(|t| format!(", since {t}"))
+                        .unwrap_or_default()
+                ));
+            }
 
             let provision = ktool_core::MobileProvision::load_with_path(&cert_profile.provision_path)
                 .map_err(|e| format!("Could not read .mobileprovision file: {e}"))?;
@@ -508,6 +534,14 @@ pub(crate) async fn run_installation(
                 return Err(format!(
                     "Selected provisioning profile expired on {}.",
                     prov_info.expires_at
+                ));
+            }
+            if matches!(options.install_mode, SignerInstallMode::Install)
+                && prov_info.profile_kind == ktool_core::ProfileKind::AppStore
+            {
+                return Err(format!(
+                    "Provisioning profile '{}' is an App Store distribution profile and cannot be installed directly over USB. Use a Development, Ad-Hoc, or Enterprise profile (or switch to Export).",
+                    prov_info.name
                 ));
             }
             if let Some(cert) = &identity.cert
@@ -524,37 +558,59 @@ pub(crate) async fn run_installation(
                 && !provision.allows_device(&dev.udid)
             {
                 return Err(format!(
-                    "Device {} is not included in provisioning profile '{}'.",
-                    dev.name, prov_info.name
+                    "Device {} ({}) is not included in {} provisioning profile '{}'.",
+                    dev.name, dev.udid, prov_info.profile_kind, prov_info.name
                 ));
             }
 
-            // KSign/ESign compatibility: when using an explicit (non-wildcard) profile
-            // without a user-supplied custom bundle ID, match the profile's bundle ID so
-            // entitlements and installation succeed cleanly.
+            // Explicit (non-wildcard) profiles only authorize their exact App ID.
+            // Override missing or mismatched bundle IDs (e.g., stale Apple ID `.TEAMID` presets).
             if !prov_info.is_wildcard
-                && options.custom_identifier.is_none()
                 && let Some(profile_app_id) = prov_info.app_id.clone()
                 && !profile_app_id.is_empty()
                 && profile_app_id != "*"
             {
-                options.custom_identifier = Some(profile_app_id);
+                let needs_override = options
+                    .custom_identifier
+                    .as_deref()
+                    .is_none_or(|cid| !provision.matches_bundle_id(cid));
+                if needs_override {
+                    log::info!(
+                        "Matching explicit profile bundle ID: {profile_app_id}"
+                    );
+                    options.custom_identifier = Some(profile_app_id);
+                }
             }
 
-            send_step(InstallStep::Extract, 50);
+            send_step(InstallStep::Extract, 40);
             certificate_serial = identity.serial_number.clone();
             let mut signer = Signer::new(Some(identity), options.clone());
             signer.provisioning_files.push(provision);
 
             let bundle = package.get_package_bundle().map_err(|e| e.to_string())?;
-            send_step(InstallStep::Sign, 70);
+            if prov_info.is_wildcard {
+                let effective_id = options
+                    .custom_identifier
+                    .clone()
+                    .or_else(|| bundle.get_bundle_identifier())
+                    .unwrap_or_default();
+                if !effective_id.is_empty() && !signer.provisioning_files[0].matches_bundle_id(&effective_id) {
+                    return Err(format!(
+                        "Bundle ID '{effective_id}' does not match provisioning profile '{}' ({}).",
+                        prov_info.name,
+                        prov_info.app_id.as_deref().unwrap_or("*")
+                    ));
+                }
+            }
+            send_step(InstallStep::Sign, 62);
             signer
                 .modify_bundle(&bundle, &prov_info.team_id)
                 .await
                 .map_err(|e| e.to_string())?;
             signer.sign_bundle(&bundle).await.map_err(|e| e.to_string())?;
 
-            // Pre-install the provisioning profile via MisagentClient on USB devices before app install.
+            // Pre-install the provisioning profile via MisagentClient on USB devices before app install
+            // so Enterprise/Ad-Hoc/Dev profiles are registered immediately alongside embedded.mobileprovision.
             if matches!(options.install_mode, SignerInstallMode::Install)
                 && let Some(dev) = &device
                 && !dev.is_mac
@@ -672,18 +728,16 @@ pub(crate) async fn run_installation(
     match options.install_mode {
         SignerInstallMode::Install => {
             if let Some(dev) = &device {
-                send_step(InstallStep::Send, 70);
+                send_step(InstallStep::Send, 74);
 
                 if !dev.is_mac {
                     let tx_clone = tx.clone();
                     dev.install_app(package_file.bundle_dir(), move |progress: i32| {
                         let tx = tx_clone.clone();
-                        // Some libraries expect this future to be processed.
-                        // We ensure it sends and resolves immediately.
                         Box::pin(async move {
                             let _ = tx.send(InstallEvent::Step(
                                 InstallStep::Install,
-                                70 + (progress / 5),
+                                74 + (progress.clamp(0, 100) / 5),
                             ));
                         })
                     })
@@ -993,29 +1047,40 @@ pub(crate) fn auth_pulse_subscription() -> Subscription<Message> {
     })
 }
 
-/// Smooth ~30fps animation tick active ONLY while screen transitions, spinners,
-/// downloads, or live status pulses are running (zero idle CPU when settled).
-pub(crate) fn anim_tick_subscription() -> Subscription<Message> {
+/// Periodic 10s tick emitted only while the My Apps screen is visible so
+/// background daemon refresh results appear live without manual navigation.
+pub(crate) fn apps_refresh_tick_subscription() -> Subscription<Message> {
     Subscription::run(|| {
         iced::stream::channel(
-            4,
+            2,
             |mut output: iced::futures::channel::mpsc::Sender<Message>| async move {
                 use iced::futures::SinkExt;
                 let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
                 std::thread::spawn(move || {
                     loop {
-                        std::thread::sleep(std::time::Duration::from_millis(33));
+                        std::thread::sleep(std::time::Duration::from_secs(10));
                         if tx.send(()).is_err() {
                             break;
                         }
                     }
                 });
                 while rx.recv().await.is_some() {
-                    if output.send(Message::AnimTick).await.is_err() {
+                    if output
+                        .send(Message::AppsScreen(crate::screen::apps::Message::Tick))
+                        .await
+                        .is_err()
+                    {
                         break;
                     }
                 }
             },
         )
     })
+}
+
+/// Vsync-aligned frame subscription (`iced::window::frames`) active ONLY while
+/// transitions, hover animations, spinners, or live progress rings are running.
+/// Zero idle CPU when settled or hidden in tray.
+pub(crate) fn anim_tick_subscription() -> Subscription<Message> {
+    window::frames().map(Message::AnimFrame)
 }

@@ -876,11 +876,28 @@ async fn process_non_apple_payload(
                 .decode(provision_base64.trim())
                 .map_err(|_| "Invalid .mobileprovision file encoding.".to_string())?;
 
-            let identity = CertificateIdentity::from_p12(&p12_bytes, &p12_password)
-                .map_err(|e| e.to_string())?;
-            let cert_info = identity.info().map_err(|e| e.to_string())?;
-            if cert_info.is_expired {
-                return Err(format!("Certificate expired on {}.", cert_info.expires_at));
+            let (cert_info, cert_der_opt, ocsp_fut) = {
+                let identity = CertificateIdentity::from_p12(&p12_bytes, &p12_password)
+                    .map_err(|e| e.to_string())?;
+                let cert_info = identity.info().map_err(|e| e.to_string())?;
+                if cert_info.is_expired {
+                    return Err(format!("Certificate expired on {}.", cert_info.expires_at));
+                }
+                let cert_der_opt = identity.cert.as_ref().and_then(|c| c.encode_der().ok());
+                let ocsp_fut = ktool_core::check_revocation(&identity);
+                (cert_info, cert_der_opt, ocsp_fut)
+            };
+            let ocsp = ocsp_fut.await;
+            if let ktool_core::RevocationStatus::Revoked { reason, revoked_at } = &ocsp {
+                return Err(format!(
+                    "Certificate '{}' is revoked by Apple ({}{}). iOS will reject it with 0xe8008018.",
+                    cert_info.common_name,
+                    reason.as_deref().unwrap_or("revoked"),
+                    revoked_at
+                        .as_deref()
+                        .map(|t| format!(", since {t}"))
+                        .unwrap_or_default()
+                ));
             }
             let provision = MobileProvision::load_with_bytes(prov_bytes.clone())
                 .map_err(|e| e.to_string())?;
@@ -889,6 +906,14 @@ async fn process_non_apple_payload(
                 return Err(format!(
                     "Provisioning profile expired on {}.",
                     prov_info.expires_at
+                ));
+            }
+            if let Some(cert_der) = &cert_der_opt
+                && matches!(provision.includes_certificate(cert_der), Ok(false))
+            {
+                return Err(format!(
+                    "The .p12 certificate '{}' does not match provisioning profile '{}'. Upload a matching pair.",
+                    cert_info.common_name, prov_info.name
                 ));
             }
 
@@ -910,7 +935,7 @@ async fn process_non_apple_payload(
             write_private(&prov_path, &prov_bytes)
                 .map_err(|e| format!("Failed to save .mobileprovision: {e}"))?;
 
-            let profile = CertificateProfile::new(
+            let mut profile = CertificateProfile::new(
                 cert_info.common_name.clone(),
                 p12_path,
                 prov_path,
@@ -922,6 +947,9 @@ async fn process_non_apple_payload(
                 prov_info.allows_all_devices,
                 &p12_password,
             );
+            profile.revocation_status = Some(ocsp.code().to_string());
+            profile.revocation_detail = ocsp.detail();
+            profile.revocation_checked_at = Some(chrono::Utc::now().format("%Y-%m-%d").to_string());
             Ok((
                 BrowserAuthResult::Certificate(profile),
                 format!(

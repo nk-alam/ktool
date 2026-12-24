@@ -239,10 +239,14 @@ impl AppsScreen {
             t!("apps_title").to_string(),
             subtitle,
             vec![
-                button(text(t!("refresh_all")))
-                    .on_press(Message::RefreshAll)
-                    .style(appearance::s_button)
-                    .into(),
+                button(appearance::icon_label(
+                    appearance::Icon::Refresh,
+                    t!("refresh_all").to_string(),
+                    14.0,
+                ))
+                .on_press(Message::RefreshAll)
+                .style(appearance::s_button)
+                .into(),
             ],
             column(body).spacing(appearance::SPACE_L).into(),
         )
@@ -253,48 +257,48 @@ impl AppsScreen {
         history: &[ktool_store::RefreshRecord],
         now: DateTime<Utc>,
     ) -> Element<'_, Message> {
-        let arrow = if self.show_history { "▾" } else { "▸" };
-        let header = button(text(format!("{arrow} {}", t!("apps_history"))))
-            .on_press(Message::ToggleHistory)
-            .style(appearance::s_button)
-            .width(Length::Fill);
-        let mut section = column![header].spacing(appearance::SPACE_S);
-
-        if self.show_history {
-            let rows = history.iter().map(|record| {
-                let time = t!("apps_history_ago", time = format_duration(now - record.at));
-                let mut subtitle = format!("{} · {time}", record.device);
-                if let Some(error) = &record.error {
-                    subtitle = format!("{subtitle} · {error}");
-                }
-                let (kind, label) = match &record.error {
-                    None => (components::StatusKind::Ok, t!("apps_history_ok")),
-                    Some(_) => (
-                        components::StatusKind::Danger,
-                        t!("apps_status_refresh_failed"),
-                    ),
-                };
-                components::list_row(
-                    None,
-                    record.app.clone(),
-                    Some(subtitle),
-                    Some(components::status_pill(kind, label.to_string())),
-                )
-            });
-            section = section.push(components::card(components::list(rows.collect())));
-        }
-        section.into()
+        let rows = history.iter().map(|record| {
+            let time = t!("apps_history_ago", time = format_duration(now - record.at));
+            let mut subtitle = format!("{} · {time}", record.device);
+            if let Some(error) = &record.error {
+                subtitle = format!("{subtitle} · {error}");
+            }
+            let (kind, label) = match &record.error {
+                None => (components::StatusKind::Ok, t!("apps_history_ok")),
+                Some(_) => (
+                    components::StatusKind::Danger,
+                    t!("apps_status_refresh_failed"),
+                ),
+            };
+            components::list_row(
+                None,
+                record.app.clone(),
+                Some(subtitle),
+                Some(components::status_pill(kind, label.to_string())),
+            )
+        });
+        components::card(components::collapsible(
+            self.show_history,
+            t!("apps_history").to_string(),
+            Some(format!("{} events", history.len())),
+            Message::ToggleHistory,
+            components::list(rows.collect()),
+        ))
     }
 
     fn empty_view(&self) -> Element<'_, Message> {
-        let install_btn = button(text(t!("apps_install_an_app")))
-            .on_press(Message::NavigateToInstall)
-            .style(appearance::p_button);
+        let install_btn = button(appearance::icon_label_light(
+            appearance::Icon::Upload,
+            t!("apps_install_an_app").to_string(),
+            14.0,
+        ))
+        .on_press(Message::NavigateToInstall)
+        .style(appearance::p_button);
 
         components::empty_state(
             appearance::Icon::Grid,
             t!("apps_empty_title").to_string(),
-            t!("apps_empty_body").to_string(),
+            "Apps installed with auto-refresh appear here.".to_string(),
             Some(install_btn.into()),
         )
     }
@@ -516,7 +520,8 @@ impl AppsScreen {
 
         let actions = row![refresh_btn, update_btn, toggle_btn, remove_btn]
             .spacing(appearance::SPACE_S)
-            .align_y(Alignment::Center);
+            .align_y(Alignment::Center)
+            .wrap();
 
         let mut title_col =
             column![text(title).size(appearance::FONT_BODY)].spacing(appearance::SPACE_XS);

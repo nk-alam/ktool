@@ -147,8 +147,8 @@ pub enum Message {
     ReopenBrowserAuth,
     CancelBrowserAuth,
     AuthPulse,
-    AnimTick,
-    WindowResized(f32),
+    AnimFrame(std::time::Instant),
+    WindowResized(f32, f32),
 
     // Onboarding
     OnboardingScreen(onboarding::Message),
@@ -169,6 +169,8 @@ pub enum Message {
     EscapePressed,
     /// Cmd/Ctrl+O: open an IPA through the main screen's file dialog flow.
     OpenFileShortcut,
+    /// Cmd/Ctrl+R: refresh the active screen (Apps Store, Device Tools, My Apps).
+    RefreshShortcut,
     OpenFiles(Vec<std::path::PathBuf>),
     /// Double-click on the macOS title strip, like a native titlebar.
     ToggleMaximize(window::Id),
@@ -260,8 +262,12 @@ pub struct Impactor {
     system_theme_mode: iced::theme::Mode,
     theme: appearance::AppTheme,
     window_width: f32,
-    anim_tick: u64,
-    transition_step: u8,
+    window_height: f32,
+    now: std::time::Instant,
+    anim_start: std::time::Instant,
+    transition_anim: iced::Animation<bool>,
+    cached_store: Option<app_store::AppStoreScreen>,
+    cached_store_sources: Vec<(String, String)>,
     updates: UpdateStatus,
     last_update_check: std::time::Instant,
     browser_auth_control: Option<crate::browser_auth::BrowserAuthControl>,
@@ -351,8 +357,14 @@ impl Impactor {
                 system_theme_mode,
                 theme,
                 window_width: 1120.0,
-                anim_tick: 0,
-                transition_step: 10,
+                window_height: 780.0,
+                now: std::time::Instant::now(),
+                anim_start: std::time::Instant::now(),
+                transition_anim: iced::Animation::new(true)
+                    .duration(std::time::Duration::from_millis(240))
+                    .easing(iced::animation::Easing::EaseOutCubic),
+                cached_store: None,
+                cached_store_sources: Vec::new(),
                 updates: UpdateStatus::default(),
                 last_update_check: std::time::Instant::now(),
                 browser_auth_control: None,
@@ -759,7 +771,7 @@ impl Impactor {
                     return Task::none();
                 }
                 self.navigate_to_screen(screen_type.clone());
-                self.transition_step = 0;
+                self.trigger_transition();
 
                 if screen_type == ImpactorScreenType::Sources {
                     self.account_store = Some(Self::init_account_store_sync());
@@ -774,7 +786,14 @@ impl Impactor {
                                 .collect()
                         })
                         .unwrap_or_default();
+                    if let Some(cached) = self.cached_store.take()
+                        && self.cached_store_sources == configs
+                    {
+                        self.current_screen = ImpactorScreen::Sources(cached);
+                        return Task::none();
+                    }
                     let (screen, task) = app_store::AppStoreScreen::new(&configs);
+                    self.cached_store_sources = configs;
                     self.current_screen = ImpactorScreen::Sources(screen);
                     return task.map(Message::SourcesScreen);
                 }
@@ -809,7 +828,7 @@ impl Impactor {
                     return Task::none();
                 }
                 self.navigate_to_screen(ImpactorScreenType::Settings);
-                self.transition_step = 0;
+                self.trigger_transition();
                 self.current_screen =
                     ImpactorScreen::Settings(settings::SettingsScreen::with_tab(tab));
                 if tab == settings::SettingsTab::Signing
@@ -1093,16 +1112,16 @@ impl Impactor {
                 }
                 Task::none()
             }
-            Message::AnimTick => {
-                self.anim_tick = self.anim_tick.wrapping_add(1);
-                if self.transition_step < 10 {
-                    self.transition_step += 1;
-                }
+            Message::AnimFrame(instant) => {
+                self.now = instant;
                 Task::none()
             }
-            Message::WindowResized(width) => {
+            Message::WindowResized(width, height) => {
                 if width > 0.0 {
                     self.window_width = width;
+                }
+                if height > 0.0 {
+                    self.window_height = height;
                 }
                 Task::none()
             }
@@ -1224,7 +1243,7 @@ impl Impactor {
                             let _ = store.mark_onboarding_completed_sync();
                         }
                         self.navigate_to_screen(ImpactorScreenType::Settings);
-                self.transition_step = 0;
+                        self.trigger_transition();
                         self.current_screen = ImpactorScreen::Settings(
                             settings::SettingsScreen::with_tab(settings::SettingsTab::Signing),
                         );
@@ -1485,6 +1504,17 @@ impl Impactor {
                 if matches!(self.current_screen, ImpactorScreen::Onboarding(_)) {
                     return Task::none();
                 }
+                // Let open modals and inline edits swallow Escape before navigating back.
+                if let ImpactorScreen::Sources(screen) = &mut self.current_screen
+                    && screen.close_details_if_open()
+                {
+                    return Task::none();
+                }
+                if let ImpactorScreen::Settings(screen) = &mut self.current_screen
+                    && screen.cancel_source_edit_if_active()
+                {
+                    return Task::none();
+                }
                 if matches!(
                     self.current_screen,
                     ImpactorScreen::Settings(_)
@@ -1536,6 +1566,18 @@ impl Impactor {
                 self.navigate_to_screen(ImpactorScreenType::Main);
                 Task::done(Message::MainScreen(install::Message::OpenFileDialog))
             }
+            Message::RefreshShortcut => match &self.current_screen {
+                ImpactorScreen::Sources(_) => {
+                    Task::done(Message::SourcesScreen(app_store::Message::RefreshAll))
+                }
+                ImpactorScreen::Utilities(screen) => Task::done(Message::UtilitiesScreen(
+                    devices::Message::RefreshApps(screen.rppairing_enabled),
+                )),
+                ImpactorScreen::Apps(_) => {
+                    Task::done(Message::AppsScreen(apps::Message::Tick))
+                }
+                _ => Task::none(),
+            },
             Message::MainScreen(msg) => {
                 if let ImpactorScreen::Main(ref mut screen) = self.current_screen {
                     let task = screen.update(msg.clone()).map(Message::MainScreen);
@@ -1546,23 +1588,6 @@ impl Impactor {
                         self.open_queue(packages, errors);
                     } else if let install::Message::OpenSources = msg {
                         return Task::done(Message::NavigateToScreen(ImpactorScreenType::Sources));
-                    } else if let install::Message::OpenSigning = msg {
-                        return Task::done(Message::NavigateToSettingsTab(
-                            settings::SettingsTab::Signing,
-                        ));
-                    } else if let install::Message::OpenDevices = msg {
-                        return Task::done(Message::NavigateToScreen(ImpactorScreenType::Utilities));
-                    } else if let install::Message::NavigateToUtilities = msg {
-                        let rppairing_enabled = match &self.current_screen {
-                            ImpactorScreen::Utilities(screen) => screen.rppairing_enabled,
-                            _ => false,
-                        };
-                        self.current_screen = ImpactorScreen::Utilities(
-                            devices::UtilitiesScreen::new(self.selected_device.clone()),
-                        );
-                        return Task::done(Message::UtilitiesScreen(
-                            devices::Message::RefreshApps(rppairing_enabled),
-                        ));
                     }
 
                     task
@@ -1927,12 +1952,22 @@ impl Impactor {
                                     };
                                     self.account_store = Some(Self::init_account_store_sync());
                                     if let Some(store) = &mut self.account_store {
-                                        if let Err(e) = store.add_source_config_sync(name, url) {
+                                        if let Err(e) = store.add_source_config_sync(name, url.clone()) {
                                             screen.set_source_status(true, e.to_string());
                                         } else {
+                                            let new_id = store
+                                                .source_configs()
+                                                .iter()
+                                                .find(|s| s.url == url)
+                                                .map(|s| s.id.clone());
                                             screen.clear_draft_source(
-                                                "Source added — click Test to verify live feed.".to_string(),
+                                                "Source added — checking feed…".to_string(),
                                             );
+                                            if let Some(id) = new_id {
+                                                return screen
+                                                    .update(settings::Message::TestSource(id, url))
+                                                    .map(Message::SettingsScreen);
+                                            }
                                         }
                                     }
                                 }
@@ -2009,14 +2044,91 @@ impl Impactor {
                         settings::Message::AddCertProfile => {
                             match screen.try_build_cert_profile() {
                                 Ok(profile) => {
+                                    let cert_id = profile.id.clone();
                                     self.account_store = Some(Self::init_account_store_sync());
                                     if let Some(store) = &mut self.account_store
                                         && let Err(e) = store.add_cert_profile_sync(profile)
                                     {
                                         screen.set_cert_error(e.to_string());
+                                        return Task::none();
                                     }
+                                    return Task::done(Message::SettingsScreen(
+                                        settings::Message::CheckCertStatus(cert_id),
+                                    ));
                                 }
                                 Err(e) => screen.set_cert_error(e),
+                            }
+                            Task::none()
+                        }
+                        settings::Message::CheckCertStatus(id) => {
+                            let cert_opt = self
+                                .account_store
+                                .as_ref()
+                                .and_then(|s| s.cert_profiles().iter().find(|c| c.id == id))
+                                .cloned();
+                            let Some(cert) = cert_opt else {
+                                return Task::none();
+                            };
+                            screen.set_cert_checking(id.clone(), true);
+                            let id_done = id.clone();
+                            subscriptions::run_in_background(
+                                move || async move {
+                                    let p12_bytes = std::fs::read(&cert.p12_path)
+                                        .map_err(|e| format!("Could not read .p12: {e}"))?;
+                                    let password =
+                                        cert.load_password().map_err(|e| e.to_string())?;
+                                    let identity = ktool_core::CertificateIdentity::from_p12(
+                                        &p12_bytes, &password,
+                                    )
+                                    .map_err(|e| e.to_string())?;
+                                    let ocsp = ktool_core::check_revocation(&identity).await;
+                                    Ok((ocsp.code().to_string(), ocsp.detail()))
+                                },
+                                move |res| {
+                                    let (status, detail) = match res {
+                                        Ok((s, d)) => (s, d),
+                                        Err(e) => ("unknown".to_string(), Some(e)),
+                                    };
+                                    Message::SettingsScreen(settings::Message::CertStatusChecked {
+                                        id: id_done,
+                                        status,
+                                        detail,
+                                    })
+                                },
+                            )
+                        }
+                        settings::Message::CertStatusChecked { id, status, detail } => {
+                            screen.set_cert_checking(id.clone(), false);
+                            let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+                            self.account_store = Some(Self::init_account_store_sync());
+                            if let Some(store) = &mut self.account_store {
+                                let _ = store.update_cert_revocation_sync(
+                                    &id,
+                                    status.clone(),
+                                    detail.clone(),
+                                    today,
+                                );
+                            }
+                            match status.as_str() {
+                                "revoked" => screen.set_cert_check_note(
+                                    true,
+                                    format!(
+                                        "Certificate is REVOKED by Apple ({}). iOS will reject it with 0xe8008018.",
+                                        detail.as_deref().unwrap_or("revoked")
+                                    ),
+                                ),
+                                "good" => screen.set_cert_check_note(
+                                    false,
+                                    "OCSP check passed: certificate is valid and not revoked."
+                                        .to_string(),
+                                ),
+                                _ => screen.set_cert_check_note(
+                                    true,
+                                    format!(
+                                        "OCSP check inconclusive: {}",
+                                        detail.as_deref().unwrap_or("offline")
+                                    ),
+                                ),
                             }
                             Task::none()
                         }
@@ -2522,6 +2634,9 @@ impl Impactor {
                             if let Some(store) = &mut self.account_store {
                                 let _ = store.remove_source_config_sync(&id);
                             }
+                            if let ImpactorScreen::Settings(screen) = &mut self.current_screen {
+                                screen.clear_source_test(&id);
+                            }
                             return Task::none();
                         }
                     }
@@ -2621,6 +2736,7 @@ impl Impactor {
                     Some(Message::NavigateToScreen(ImpactorScreenType::Settings))
                 }
                 Key::Character("o") | Key::Character("O") => Some(Message::OpenFileShortcut),
+                Key::Character("r") | Key::Character("R") => Some(Message::RefreshShortcut),
                 Key::Character(",") => {
                     Some(Message::NavigateToScreen(ImpactorScreenType::Settings))
                 }
@@ -2636,7 +2752,7 @@ impl Impactor {
             match event {
                 iced::Event::Window(window::Event::CloseRequested) => Some(Message::HideWindow),
                 iced::Event::Window(window::Event::Resized(size)) => {
-                    Some(Message::WindowResized(size.width))
+                    Some(Message::WindowResized(size.width, size.height))
                 }
                 _ => None,
             }
@@ -2651,6 +2767,14 @@ impl Impactor {
         #[cfg(not(target_os = "macos"))]
         let activation_subscription = Subscription::none();
 
+        let apps_tick_subscription = if self.main_window.is_some()
+            && matches!(self.current_screen, ImpactorScreen::Apps(_))
+        {
+            subscriptions::apps_refresh_tick_subscription()
+        } else {
+            Subscription::none()
+        };
+
         let pulse_active = self.browser_auth_overlay.is_some()
             || self.login_sheet.as_ref().is_some_and(|f| f.is_logging_in())
             || matches!(&self.current_screen, ImpactorScreen::Onboarding(s) if s.is_animating());
@@ -2660,14 +2784,19 @@ impl Impactor {
             Subscription::none()
         };
 
-        let anim_active = self.transition_step < 10
-            || matches!(&self.current_screen, ImpactorScreen::Sources(s) if s.is_loading())
-            || matches!(&self.current_screen, ImpactorScreen::Main(s) if s.loading)
-            || matches!(&self.current_screen, ImpactorScreen::Progress(p) if p.is_installing)
-            || self
-                .background_install
-                .as_ref()
-                .is_some_and(|p| p.is_installing);
+        let has_live_device = self.devices.iter().any(|d| !d.is_mac);
+        let anim_active = self.main_window.is_some()
+            && (self.transition_anim.is_animating(self.now)
+                || has_live_device
+                || matches!(&self.current_screen, ImpactorScreen::Sources(s) if s.is_busy())
+                || matches!(&self.current_screen, ImpactorScreen::Settings(s) if s.is_busy())
+                || matches!(&self.current_screen, ImpactorScreen::Main(s) if s.is_animating(self.now))
+                || matches!(&self.current_screen, ImpactorScreen::Progress(p) if p.is_installing)
+                || matches!(&self.current_screen, ImpactorScreen::Queue if self.queue.as_ref().is_some_and(|q| q.is_running()))
+                || self
+                    .background_install
+                    .as_ref()
+                    .is_some_and(|p| p.is_installing));
         let anim_subscription = if anim_active {
             subscriptions::anim_tick_subscription()
         } else {
@@ -2686,6 +2815,7 @@ impl Impactor {
             close_subscription,
             tab_subscription,
             shortcut_subscription,
+            apps_tick_subscription,
             pulse_subscription,
             anim_subscription,
             iced::system::theme_changes().map(Message::SystemThemeChanged),
@@ -2712,12 +2842,12 @@ impl Impactor {
 
                 // The banner sits inset at the top of the content area, aligned with page padding.
                 let mut content_children = Vec::new();
-                if self.transition_step < 10 {
-                    let progress = (self.transition_step as f32) / 10.0;
-                    let eased = appearance::ease_out_cubic(progress);
+                let trans_t = self.transition_anim.interpolate(0.0, 1.0, self.now);
+                let transitioning = self.transition_anim.is_animating(self.now);
+                if transitioning {
                     content_children.push(
                         container(
-                            iced::widget::progress_bar(0.0..=1.0, eased)
+                            iced::widget::progress_bar(0.0..=1.0, trans_t)
                                 .style(appearance::s_progress_bar)
                                 .girth(2.0),
                         )
@@ -2738,9 +2868,8 @@ impl Impactor {
                             .into(),
                     );
                 }
-                let slide_top = if self.transition_step < 10 {
-                    let eased = appearance::ease_out_cubic((self.transition_step as f32) / 10.0);
-                    (1.0 - eased) * 10.0
+                let slide_top = if transitioning {
+                    (1.0 - trans_t) * 14.0
                 } else {
                     0.0
                 };
@@ -2817,16 +2946,16 @@ impl Impactor {
 
     fn view_current_screen(&self) -> Element<'_, Message> {
         let layout = appearance::LayoutMode::from_width(self.window_width);
-        let spin_angle = (self.anim_tick as f32) * 0.22;
-        let pulse_phase = (self.anim_tick as f32) * 0.20;
+        let elapsed = self.now.saturating_duration_since(self.anim_start).as_secs_f32();
+        let spin_angle = elapsed * 6.0;
+        let pulse_phase = elapsed * 2.6;
         match &self.current_screen {
-            ImpactorScreen::Main(screen) => {
-                let device_name = self.selected_device.as_ref().map(|d| d.name.clone());
-                screen
-                    .view(device_name, layout, pulse_phase, spin_angle)
-                    .map(Message::MainScreen)
+            ImpactorScreen::Main(screen) => screen
+                .view(self.now, layout, self.window_height, pulse_phase)
+                .map(Message::MainScreen),
+            ImpactorScreen::Utilities(screen) => {
+                screen.view(layout, spin_angle).map(Message::UtilitiesScreen)
             }
-            ImpactorScreen::Utilities(screen) => screen.view().map(Message::UtilitiesScreen),
             ImpactorScreen::Sources(screen) => screen
                 .view(layout, spin_angle, pulse_phase)
                 .map(Message::SourcesScreen),
@@ -2836,7 +2965,7 @@ impl Impactor {
                     let labels = ktool_utils::device_labels(&devices.iter().collect::<Vec<_>>());
                     let udids = devices.into_iter().map(|d| d.udid);
                     queue
-                        .view(labels.into_iter().zip(udids).collect())
+                        .view(labels.into_iter().zip(udids).collect(), spin_angle)
                         .map(Message::QueueScreen)
                 }
                 None => column![].into(),
@@ -2855,6 +2984,8 @@ impl Impactor {
                     self.theme_pref,
                     self.exporting_p12,
                     &self.updates,
+                    layout,
+                    spin_angle,
                 )
                 .map(Message::SettingsScreen),
             ImpactorScreen::Installer(screen) => {
@@ -2865,10 +2996,13 @@ impl Impactor {
                         device.map(|d| d.name.clone()),
                         self.connected_devices().len() > 1,
                         self.account_store.as_ref(),
+                        layout,
                     )
                     .map(Message::InstallerScreen)
             }
-            ImpactorScreen::Progress(screen) => screen.view().map(Message::ProgressScreen),
+            ImpactorScreen::Progress(screen) => {
+                screen.view(spin_angle).map(Message::ProgressScreen)
+            }
             ImpactorScreen::Onboarding(screen) => screen
                 .view(self.selected_device.as_ref())
                 .map(Message::OnboardingScreen),
@@ -2877,6 +3011,7 @@ impl Impactor {
 
     fn view_sidebar(&self) -> Element<'_, Message> {
         let nav_msg = |screen: ImpactorScreenType| Some(Message::NavigateToScreen(screen));
+        let mod_key = appearance::mod_key_label();
 
         let running_percent = match (&self.background_install, &self.queue) {
             (Some(p), _) if p.is_installing => Some(p.percent()),
@@ -2901,21 +3036,23 @@ impl Impactor {
 
         let layout = appearance::LayoutMode::from_width(self.window_width);
         let nav = column![
-            components::nav_item(
+            components::nav_item_with_hint(
                 appearance::Icon::Download,
                 install_label,
                 install_selected,
                 install_badge,
+                Some(format!("{mod_key} 1")),
                 nav_msg(ImpactorScreenType::Main),
             ),
-            components::nav_item(
+            components::nav_item_with_hint(
                 appearance::Icon::Store,
                 "Apps Store".to_string(),
                 sources_selected,
                 None,
+                Some(format!("{mod_key} 2")),
                 nav_msg(ImpactorScreenType::Sources),
             ),
-            components::nav_item(
+            components::nav_item_with_hint(
                 appearance::Icon::Grid,
                 t!("nav_my_apps").to_string(),
                 apps_selected,
@@ -2927,16 +3064,18 @@ impl Impactor {
                         None
                     }
                 }),
+                Some(format!("{mod_key} 3")),
                 nav_msg(ImpactorScreenType::Apps),
             ),
-            components::nav_item(
+            components::nav_item_with_hint(
                 appearance::Icon::Wrench,
-                t!("nav_device_tools").to_string(),
+                "Device Tools".to_string(),
                 devices_selected,
                 None,
+                Some(format!("{mod_key} 4")),
                 nav_msg(ImpactorScreenType::Utilities),
             ),
-            components::nav_item(
+            components::nav_item_with_hint(
                 appearance::Icon::Settings,
                 t!("nav_settings").to_string(),
                 settings_selected,
@@ -2945,6 +3084,7 @@ impl Impactor {
                     UpdateStatus::Available(_) | UpdateStatus::Ready(_)
                 )
                 .then(|| "1".to_string()),
+                Some(format!("{mod_key} 5")),
                 nav_msg(ImpactorScreenType::Settings),
             ),
         ]
@@ -2960,13 +3100,19 @@ impl Impactor {
         let device_names: Vec<String> =
             labeled_devices.into_iter().map(|(label, _)| label).collect();
         let has_devices = !device_names.is_empty();
+        let elapsed = self.now.saturating_duration_since(self.anim_start).as_secs_f32();
         let device_picker: Element<'_, Message> = if !has_devices {
             container(
-                text(t!("topbar_no_device"))
-                    .size(appearance::FONT_CAPTION)
-                    .style(|t: &Theme| text::Style {
-                        color: Some(appearance::muted_text(t)),
-                    }),
+                row![
+                    appearance::live_dot(10.0, 0.0, false),
+                    text("No device")
+                        .size(appearance::FONT_CAPTION)
+                        .style(|t: &Theme| text::Style {
+                            color: Some(appearance::muted_text(t)),
+                        }),
+                ]
+                .spacing(appearance::SPACE_S)
+                .align_y(iced::Alignment::Center),
             )
             .width(Fill)
             .padding([appearance::SPACE_S, appearance::SPACE_M])
@@ -2984,14 +3130,27 @@ impl Impactor {
             let placeholder_str = selected_device_name
                 .clone()
                 .unwrap_or_else(|| t!("topbar_no_device").to_string());
-            pick_list(
-                device_names,
-                selected_device_name,
-                Message::ComboBoxSelected,
-            )
-            .style(appearance::s_pick_list)
-            .placeholder(placeholder_str)
-            .width(Fill)
+            column![
+                row![
+                    appearance::live_dot(10.0, elapsed * 2.6, true),
+                    text("Connected")
+                        .size(11.0)
+                        .style(|t: &Theme| text::Style {
+                            color: Some(t.palette().success),
+                        }),
+                ]
+                .spacing(appearance::SPACE_XS)
+                .align_y(iced::Alignment::Center),
+                pick_list(
+                    device_names,
+                    selected_device_name,
+                    Message::ComboBoxSelected,
+                )
+                .style(appearance::s_pick_list)
+                .placeholder(placeholder_str)
+                .width(Fill),
+            ]
+            .spacing(appearance::SPACE_XS)
             .into()
         };
 
@@ -3009,22 +3168,31 @@ impl Impactor {
             .as_ref()
             .is_some_and(|s| s.selected_asc_key().is_some());
         let open_signing = Message::NavigateToSettingsTab(settings::SettingsTab::Signing);
-        let account_row: Element<'_, Message> = if has_cert || has_asc {
-            let (icon, label) = if has_cert {
-                (appearance::Icon::ShieldCheck, "Certificate ready")
-            } else {
-                (appearance::Icon::Key, "ASC API ready")
-            };
+        let account_row: Element<'_, Message> = if let Some(email) = account_email {
             iced::widget::button(
                 row![
-                    appearance::svg_icon_themed(icon, 14.0, |t: &Theme| t.palette().success),
-                    text(label)
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &Theme| text::Style {
-                            color: Some(theme.palette().success),
-                        }),
+                    appearance::svg_icon_themed(
+                        appearance::Icon::User,
+                        14.0,
+                        |t: &Theme| t.palette().success,
+                    ),
+                    container(
+                        sensitive_text::sensitive_text(email, sensitive_text::Mask::Email)
+                            .size(appearance::FONT_CAPTION)
+                            .no_wrap()
+                            .style(|theme: &Theme| text::Style {
+                                color: Some(theme.palette().success),
+                            }),
+                    )
+                    .width(Fill)
+                    .clip(true),
+                    appearance::svg_icon_themed(
+                        appearance::Icon::ChevronRight,
+                        12.0,
+                        appearance::muted_text,
+                    ),
                 ]
-                .spacing(appearance::SPACE_XS)
+                .spacing(appearance::SPACE_XS + 2.0)
                 .align_y(iced::Alignment::Center),
             )
             .on_press(open_signing)
@@ -3032,26 +3200,28 @@ impl Impactor {
             .width(Fill)
             .style(appearance::s_button)
             .into()
-        } else if let Some(email) = account_email {
+        } else if has_cert || has_asc {
+            let (icon, label) = if has_cert {
+                (appearance::Icon::ShieldCheck, "Certificate (Optional)")
+            } else {
+                (appearance::Icon::Key, "ASC API (Optional)")
+            };
             iced::widget::button(
                 row![
+                    appearance::svg_icon_themed(icon, 14.0, appearance::muted_text),
+                    text(label)
+                        .size(appearance::FONT_CAPTION)
+                        .width(Fill)
+                        .style(|theme: &Theme| text::Style {
+                            color: Some(appearance::muted_text(theme)),
+                        }),
                     appearance::svg_icon_themed(
-                        appearance::Icon::User,
-                        14.0,
+                        appearance::Icon::ChevronRight,
+                        12.0,
                         appearance::muted_text,
                     ),
-                    container(
-                        sensitive_text::sensitive_text(email, sensitive_text::Mask::Email)
-                            .size(appearance::FONT_CAPTION)
-                            .no_wrap()
-                            .style(|theme: &Theme| text::Style {
-                                color: Some(appearance::muted_text(theme)),
-                            }),
-                    )
-                    .width(Fill)
-                    .clip(true),
                 ]
-                .spacing(appearance::SPACE_XS)
+                .spacing(appearance::SPACE_XS + 2.0)
                 .align_y(iced::Alignment::Center),
             )
             .on_press(open_signing)
@@ -3063,17 +3233,17 @@ impl Impactor {
             iced::widget::button(
                 row![
                     appearance::svg_icon_themed(
-                        appearance::Icon::Plus,
+                        appearance::Icon::User,
                         13.0,
                         appearance::primary_text,
                     ),
-                    text("Add Cert / Sign in")
+                    text("Sign in with Apple ID")
                         .size(appearance::FONT_CAPTION)
                         .style(|t: &Theme| text::Style {
                             color: Some(appearance::primary_text(t)),
                         }),
                 ]
-                .spacing(appearance::SPACE_XS)
+                .spacing(appearance::SPACE_XS + 2.0)
                 .align_y(iced::Alignment::Center),
             )
             .on_press(open_signing)
@@ -3084,43 +3254,22 @@ impl Impactor {
         };
 
         let brand_header = row![
-            appearance::app_logo_el(34.0),
+            appearance::app_logo_el(30.0),
             column![
                 text("kTool")
                     .font(appearance::bold_font())
                     .size(appearance::FONT_SUBHEAD),
                 text("IPA Installer")
-                    .size(appearance::FONT_CAPTION)
+                    .size(11.0)
                     .style(|t: &Theme| text::Style {
                         color: Some(appearance::muted_text(t)),
                     }),
             ]
-            .spacing(0),
+            .spacing(1),
         ]
         .spacing(appearance::SPACE_S)
         .align_y(iced::Alignment::Center)
         .padding(iced::Padding::ZERO.horizontal(appearance::SPACE_XS));
-
-        let device_status_header = row![
-            if has_devices {
-                components::pulse_dot(7.0, (self.anim_tick as f32) * 0.2, |t: &Theme| {
-                    t.palette().success
-                })
-            } else {
-                components::pulse_dot(7.0, 0.0, appearance::muted_text)
-            },
-            text(if !has_devices {
-                "No device"
-            } else {
-                "Connected"
-            })
-            .size(appearance::FONT_CAPTION)
-            .style(|t: &Theme| text::Style {
-                color: Some(appearance::muted_text(t)),
-            }),
-        ]
-        .spacing(appearance::SPACE_XS)
-        .align_y(iced::Alignment::Center);
 
         let content = column![
             brand_header,
@@ -3128,7 +3277,7 @@ impl Impactor {
             nav,
             // Spacer pushes the device picker and account row to the bottom.
             container(text("")).width(Fill).height(Fill),
-            column![device_status_header, device_picker].spacing(appearance::SPACE_XS),
+            device_picker,
             account_row,
         ]
         .spacing(appearance::SPACE_M)
@@ -3269,10 +3418,32 @@ impl Impactor {
         }
     }
 
+    fn trigger_transition(&mut self) {
+        let now = std::time::Instant::now();
+        self.now = now;
+        self.transition_anim = iced::Animation::new(false)
+            .duration(std::time::Duration::from_millis(240))
+            .easing(iced::animation::Easing::EaseOutCubic)
+            .go(true, now);
+    }
+
     fn navigate_to_screen(&mut self, screen_type: ImpactorScreenType) {
         self.finish_queue_edit();
         if let ImpactorScreen::Main(screen) = &mut self.current_screen {
             screen.loaded.drain(..).for_each(|p| p.remove_package_stage());
+        }
+        // Cache Apps Store state across tab switches so search, filters, and repos persist.
+        if screen_type != ImpactorScreenType::Sources
+            && matches!(self.current_screen, ImpactorScreen::Sources(_))
+        {
+            let placeholder =
+                ImpactorScreen::Main(install::GeneralScreen::new());
+            if let ImpactorScreen::Sources(mut store_screen) =
+                std::mem::replace(&mut self.current_screen, placeholder)
+            {
+                let _ = store_screen.close_details_if_open();
+                self.cached_store = Some(store_screen);
+            }
         }
         let leaving_flow = matches!(
             screen_type,
@@ -3391,16 +3562,16 @@ impl Impactor {
         self.current_screen = ImpactorScreen::Installer(Self::package_screen(package));
     }
 
-    /// Chooses the default signing method from whatever credential is configured,
-    /// so users with a `.p12` certificate or `.p8` key are never prompted for Apple ID.
+    /// Chooses the default signing method with Apple ID as the first priority,
+    /// falling back to optional `.p12` certificates, `.p8` API keys, or Ad-Hoc.
     fn default_signer_mode(store: &AccountStore) -> ktool_utils::SignerMode {
         use ktool_utils::SignerMode;
-        if store.selected_cert().is_some() {
+        if store.selected_account().is_some() {
+            SignerMode::Pem
+        } else if store.selected_cert().is_some() {
             SignerMode::Certificate
         } else if store.selected_asc_key().is_some() {
             SignerMode::AppStoreConnect
-        } else if store.selected_account().is_some() {
-            SignerMode::Pem
         } else {
             SignerMode::Adhoc
         }

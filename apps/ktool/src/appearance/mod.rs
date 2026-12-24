@@ -1,11 +1,14 @@
 use iced::{Color, Theme, color};
 
 mod button;
+pub(crate) mod canvas_widgets;
 mod fonts;
 pub(crate) mod icons;
 mod picklist;
 
 pub(crate) use button::{card_button, d_button, ghost_button, link_button, p_button, s_button};
+#[allow(unused_imports)]
+pub(crate) use canvas_widgets::{RingState, drop_zone_backdrop, live_dot, progress_ring, step_dots};
 pub(crate) use fonts::load_fonts;
 #[allow(unused_imports)]
 pub(crate) use icons::{
@@ -90,13 +93,6 @@ impl LayoutMode {
             Self::Wide => 3,
         }
     }
-}
-
-/// Smooth ease-out cubic interpolation (`t` clamped to `0.0..=1.0`).
-pub(crate) fn ease_out_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    let inv = 1.0 - t;
-    1.0 - inv * inv * inv
 }
 
 /// Smooth sine wave pulse factor between `0.35` and `1.0` for live status indicators.
@@ -269,6 +265,81 @@ pub(crate) fn s_progress_bar(theme: &Theme) -> iced::widget::progress_bar::Style
             width: 0.0,
             color: Color::TRANSPARENT,
         },
+    }
+}
+
+/// Modern pill toggle switch styled to match kTool's slate palette.
+pub(crate) fn s_toggler(
+    theme: &Theme,
+    status: iced::widget::toggler::Status,
+) -> iced::widget::toggler::Style {
+    use iced::widget::toggler;
+    let palette = theme.palette();
+    let (bg, bg_border, fg) = match status {
+        toggler::Status::Active { is_toggled: true } => (
+            palette.primary,
+            palette.primary,
+            Color::WHITE,
+        ),
+        toggler::Status::Hovered { is_toggled: true } => (
+            lighten(palette.primary, 0.08),
+            lighten(palette.primary, 0.08),
+            Color::WHITE,
+        ),
+        toggler::Status::Hovered { is_toggled: false } => (
+            raised(theme, 0.14),
+            palette.text.scale_alpha(0.26),
+            palette.text.scale_alpha(0.92),
+        ),
+        toggler::Status::Disabled { is_toggled: true } => (
+            palette.primary.scale_alpha(0.35),
+            Color::TRANSPARENT,
+            Color::WHITE.scale_alpha(0.65),
+        ),
+        toggler::Status::Disabled { is_toggled: false } => (
+            raised(theme, 0.05),
+            border_color(theme),
+            palette.text.scale_alpha(0.35),
+        ),
+        toggler::Status::Active { is_toggled: false } => (
+            raised(theme, 0.09),
+            border_color(theme),
+            palette.text.scale_alpha(0.82),
+        ),
+    };
+    toggler::Style {
+        background: bg.into(),
+        background_border_width: 1.0,
+        background_border_color: bg_border,
+        foreground: fg.into(),
+        foreground_border_width: 0.0,
+        foreground_border_color: Color::TRANSPARENT,
+        text_color: Some(palette.text),
+        border_radius: None,
+        padding_ratio: 0.15,
+    }
+}
+
+/// Platform-aware modifier shortcut label (`⌘` on macOS, `Ctrl` elsewhere).
+pub(crate) fn mod_key_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl"
+    }
+}
+
+/// Subtle elevation shadow for floating surfaces (cards, popovers, modals).
+pub(crate) fn modal_shadow(theme: &Theme) -> iced::Shadow {
+    let alpha = if theme.extended_palette().is_dark {
+        0.55
+    } else {
+        0.18
+    };
+    iced::Shadow {
+        color: Color::BLACK.scale_alpha(alpha),
+        offset: iced::Vector::new(0.0, 12.0),
+        blur_radius: 36.0,
     }
 }
 

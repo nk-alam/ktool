@@ -1,4 +1,4 @@
-use iced::widget::{button, column, container, row, text, toggler};
+use iced::widget::{button, column, container, row, text, text_input, toggler};
 use iced::{Alignment, Element, Fill, Task};
 use rust_i18n::t;
 
@@ -44,6 +44,7 @@ pub enum Message {
     InstallPairingResult(String, Result<(), String>),
     ToggleRPPairing(bool),
     CopyUdid(String),
+    AppSearchChanged(String),
     /// The apps of the device with this UDID.
     AllAppsLoaded(String, Result<Vec<InstalledApp>, String>),
     /// The root asks for confirmation first.
@@ -58,6 +59,7 @@ pub struct UtilitiesScreen {
     installed_apps: Vec<SignerAppReal>,
     /// `None` while loading.
     all_apps: Option<Result<Vec<InstalledApp>, String>>,
+    app_search: String,
     status_message: Option<StatusMessage>,
     app_statuses: HashMap<String, StatusMessage>,
     developer: Option<DeveloperTools>,
@@ -76,6 +78,7 @@ impl UtilitiesScreen {
             device,
             installed_apps: Vec::new(),
             all_apps: None,
+            app_search: String::new(),
             status_message: None,
             app_statuses: HashMap::new(),
             loading: false,
@@ -102,29 +105,12 @@ impl UtilitiesScreen {
                 // Pairing triggers a reload; its success message must survive it.
                 self.status_message.take_if(|status| status.is_error);
                 self.app_statuses.clear();
-                if let Some(device) = &self.device {
-                    let device = device.clone();
-                    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-
-                    std::thread::spawn(move || {
-                        let rt = tokio::runtime::Runtime::new().unwrap();
-                        let result = rt.block_on(async move {
+                if let Some(device) = self.device.clone() {
+                    let supported = run_in_background(
+                        move || async move {
                             device.installed_apps().await.map_err(|e| {
                                 t!("utilities_error_load_apps", error = e.to_string()).to_string()
                             })
-                        });
-                        let _ = tx.send(result);
-                    });
-
-                    let supported = Task::perform(
-                        async move {
-                            std::thread::spawn(move || {
-                                rx.recv().unwrap_or_else(|_| {
-                                    Err(t!("utilities_error_receive_result").to_string())
-                                })
-                            })
-                            .join()
-                            .unwrap()
                         },
                         Message::AppsLoaded,
                     );
@@ -134,9 +120,9 @@ impl UtilitiesScreen {
                         self.load_developer_status(),
                     ])
                 } else {
-                    Task::done(Message::AppsLoaded(Err(
-                        t!("utilities_no_device").to_string()
-                    )))
+                    self.loading = false;
+                    self.installed_apps.clear();
+                    Task::none()
                 }
             }
             Message::AppsLoaded(result) => {
@@ -154,18 +140,14 @@ impl UtilitiesScreen {
                 Task::none()
             }
             Message::InstallPairingFile(app) => {
-                if let Some(device) = &self.device {
-                    let device = device.clone();
+                if let Some(device) = self.device.clone() {
                     let bundle_id = app.bundle_id.clone().unwrap_or_default();
                     let pairing_path = app.app.pairing_file_path().unwrap_or_default();
                     let app_key = Self::app_key(&app);
-                    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-
                     let rppairing_enabled = self.rppairing_enabled;
 
-                    std::thread::spawn(move || {
-                        let rt = tokio::runtime::Runtime::new().unwrap();
-                        let result = rt.block_on(async move {
+                    run_in_background(
+                        move || async move {
                             if rppairing_enabled {
                                 device
                                     .install_remote_pairing_record(
@@ -190,19 +172,6 @@ impl UtilitiesScreen {
                                             .to_string()
                                     })
                             }
-                        });
-                        let _ = tx.send(result);
-                    });
-
-                    Task::perform(
-                        async move {
-                            std::thread::spawn(move || {
-                                rx.recv().unwrap_or_else(|_| {
-                                    Err(t!("utilities_error_receive_result").to_string())
-                                })
-                            })
-                            .join()
-                            .unwrap()
                         },
                         move |result| Message::InstallPairingResult(app_key, result),
                     )
@@ -213,29 +182,12 @@ impl UtilitiesScreen {
             Message::Trust => {
                 self.trust_loading = self.device.is_some();
                 self.status_message = None;
-                if let Some(device) = &self.device {
-                    let device = device.clone();
-                    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-
-                    std::thread::spawn(move || {
-                        let rt = tokio::runtime::Runtime::new().unwrap();
-                        let result = rt.block_on(async move {
+                if let Some(device) = self.device.clone() {
+                    run_in_background(
+                        move || async move {
                             device.pair().await.map_err(|e| {
                                 t!("utilities_error_pair", error = e.to_string()).to_string()
                             })
-                        });
-                        let _ = tx.send(result);
-                    });
-
-                    Task::perform(
-                        async move {
-                            std::thread::spawn(move || {
-                                rx.recv().unwrap_or_else(|_| {
-                                    Err(t!("utilities_error_receive_result").to_string())
-                                })
-                            })
-                            .join()
-                            .unwrap()
                         },
                         Message::PairResult,
                     )
@@ -271,6 +223,10 @@ impl UtilitiesScreen {
                 Task::perform(async move { Message::RefreshApps(enabled) }, |msg| msg)
             }
             Message::CopyUdid(udid) => iced::clipboard::write(udid),
+            Message::AppSearchChanged(query) => {
+                self.app_search = query;
+                Task::none()
+            }
             Message::AllAppsLoaded(udid, result) => {
                 // The user may have picked another device in the meantime.
                 if self.device.as_ref().is_some_and(|d| d.udid == udid) {
@@ -311,11 +267,15 @@ impl UtilitiesScreen {
         )
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(
+        &self,
+        layout: appearance::LayoutMode,
+        spin_angle: f32,
+    ) -> Element<'_, Message> {
         // Every tool below needs a device, so show only the centered empty state.
         if self.device.is_none() {
             return components::page_empty(
-                t!("nav_device_tools").to_string(),
+                "Device Tools".to_string(),
                 None,
                 self.view_device_card(),
             );
@@ -323,34 +283,41 @@ impl UtilitiesScreen {
 
         let mut body = column![].spacing(appearance::SPACE_L);
 
-        // Device card at the top, or a centered empty state when no device is connected.
-        body = body.push(self.view_device_card());
-
-        // Trust section (only when device present and not mac)
+        // Device card + Trust/Remote Pairing sit cleanly in 2 columns on Regular/Wide.
         if let Some(ref device) = self.device
-            && !device.is_mac {
-                body = body.push(self.view_trust_section());
+            && !device.is_mac
+        {
+            if matches!(layout, appearance::LayoutMode::Compact) {
+                body = body
+                    .push(self.view_device_card())
+                    .push(self.view_trust_and_remote_card());
+            } else {
+                body = body.push(
+                    row![
+                        container(self.view_device_card()).width(Fill),
+                        container(self.view_trust_and_remote_card()).width(Fill),
+                    ]
+                    .spacing(appearance::SPACE_L),
+                );
             }
+        } else {
+            body = body.push(self.view_device_card());
+        }
 
-        // Pairing files section
         body = body.push(self.view_pairing_files_section());
-
-        // Remote pairing toggle
-        body = body.push(self.view_remote_pairing_section());
 
         if let Some(device) = self.device.as_ref().filter(|d| !d.is_mac) {
             if let Some(tools) = &self.developer {
                 let udid = &device.udid;
                 body = body.push(
                     tools
-                        .view()
+                        .view(spin_angle)
                         .map(move |m| Message::Developer(udid.clone(), m)),
                 );
             }
             body = body.push(self.view_all_apps_section(device));
         }
 
-        // Status message
         if let Some(ref status) = self.status_message {
             let msg: Element<'_, Message> = if status.is_error {
                 components::copyable_error(status.text.clone(), appearance::FONT_BODY)
@@ -365,12 +332,44 @@ impl UtilitiesScreen {
             body = body.push(msg);
         }
 
-        components::page(
-            t!("nav_device_tools").to_string(),
+        components::page_with_max(
+            "Device Tools".to_string(),
             None,
             Vec::new(),
             body.into(),
+            layout.content_max_width(),
         )
+    }
+
+    fn view_trust_and_remote_card(&self) -> Element<'_, Message> {
+        let trust_btn = button(text(if self.trust_loading {
+            "Pairing…"
+        } else {
+            "Trust"
+        }))
+        .on_press_maybe((!self.trust_loading).then_some(Message::Trust))
+        .style(appearance::s_button);
+
+        let trust_row = components::list_row(
+            None,
+            "Trust Computer".to_string(),
+            Some("Accept prompt on device.".to_string()),
+            Some(trust_btn.into()),
+        );
+
+        let toggle = toggler(self.rppairing_enabled)
+            .on_toggle(Message::ToggleRPPairing)
+            .size(19.0)
+            .style(appearance::s_toggler);
+
+        let rp_row = components::list_row(
+            None,
+            "Remote Pairing (17.4+)".to_string(),
+            Some("For Wi-Fi pairing files.".to_string()),
+            Some(toggle.into()),
+        );
+
+        components::card(components::list(vec![trust_row, rp_row]))
     }
 
     fn view_device_card(&self) -> Element<'_, Message> {
@@ -449,136 +448,83 @@ impl UtilitiesScreen {
             }
             None => components::empty_state(
                 appearance::Icon::Smartphone,
-                t!("utilities_no_device_connected").to_string(),
-                t!("devices_empty_body").to_string(),
+                "No device connected".to_string(),
+                "Connect an iPhone or iPad via USB.".to_string(),
                 None,
             ),
         }
     }
 
-    fn view_trust_section(&self) -> Element<'_, Message> {
-        let trust_button_text = if self.trust_loading {
-            t!("utilities_pairing").to_string()
-        } else {
-            t!("devices_action_trust").to_string()
-        };
-
-        let trust_btn = button(text(trust_button_text))
-            .on_press_maybe(if self.trust_loading {
-                None
-            } else {
-                Some(Message::Trust)
-            })
-            .style(appearance::s_button);
-
-        let row = components::list_row(
-            None,
-            t!("utilities_trust_device").to_string(),
-            Some(t!("utilities_trust_helper").to_string()),
-            Some(trust_btn.into()),
-        );
-
-        components::section(
-            t!("devices_section_trust").to_string(),
-            components::card(row),
-        )
-    }
-
     fn view_pairing_files_section(&self) -> Element<'_, Message> {
-        let explanation = text(t!("utilities_pairing_files_explanation"))
-            .size(appearance::FONT_CAPTION)
-            .style(|theme: &iced::Theme| text::Style {
-                color: Some(appearance::muted_text(theme)),
-            });
-
-        // Rescan button row
         let refresh_button_text = if self.loading {
-            t!("utilities_loading").to_string()
+            "Scanning…"
         } else {
-            t!("utilities_refresh_installed_apps").to_string()
+            "Rescan"
         };
 
         let can_refresh =
             self.device.is_some() && !self.device.as_ref().unwrap().is_mac && !self.loading;
 
-        let refresh_btn = button(text(refresh_button_text))
-            .on_press_maybe(if can_refresh {
-                Some(Message::RefreshApps(self.rppairing_enabled))
-            } else {
-                None
-            })
-            .style(appearance::s_button);
+        let refresh_btn = button(appearance::icon_label(
+            appearance::Icon::Refresh,
+            refresh_button_text,
+            13.0,
+        ))
+        .on_press_maybe(if can_refresh {
+            Some(Message::RefreshApps(self.rppairing_enabled))
+        } else {
+            None
+        })
+        .style(appearance::s_button);
 
         let refresh_row = components::list_row(
             None,
-            t!("devices_installed_apps").to_string(),
-            None,
+            "Pairing Files".to_string(),
+            Some("SideStore, StikDebug & compatible apps".to_string()),
             Some(refresh_btn.into()),
         );
 
         let mut rows: Vec<Element<'_, Message>> = vec![refresh_row];
 
-        // Apps list
         if let Some(ref device) = self.device
-            && !device.is_mac && !self.loading && self.installed_apps.is_empty() {
-                rows.push(
-                    text(t!("utilities_no_supported_apps"))
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &iced::Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
-                        })
-                        .into(),
-                );
-            }
+            && !device.is_mac && !self.loading && self.installed_apps.is_empty()
+        {
+            rows.push(
+                text("No compatible apps found on this device.")
+                    .size(appearance::FONT_CAPTION)
+                    .style(|theme: &iced::Theme| text::Style {
+                        color: Some(appearance::muted_text(theme)),
+                    })
+                    .into(),
+            );
+        }
 
         if !self.installed_apps.is_empty() {
             for app in &self.installed_apps {
                 let app_key = Self::app_key(app);
-                let bundle_id = app.bundle_id.clone().unwrap_or_else(|| "???".to_string());
+                let bundle_id = app.bundle_id.clone().unwrap_or_else(|| "—".to_string());
 
-                let install_btn = button(text(t!("utilities_install_pairing")))
+                let install_btn = button(text("Install"))
                     .on_press(Message::InstallPairingFile(app.clone()))
                     .style(appearance::s_button);
 
                 let mut subtitle = bundle_id;
                 if let Some(status) = self.app_statuses.get(&app_key) {
-                    subtitle = format!("{} · {}", subtitle, status.text);
+                    subtitle = format!("{subtitle} · {}", status.text);
                 }
 
-                let app_row = components::list_row(
+                rows.push(components::list_row(
                     None,
                     app.app.to_string(),
                     Some(subtitle),
                     Some(install_btn.into()),
-                );
-                rows.push(app_row);
+                ));
             }
         }
 
-        let card_content =
-            column![explanation, components::list(rows)].spacing(appearance::SPACE_S);
-
         components::section(
-            t!("utilities_pairing_files_section").to_string(),
-            components::card(card_content.into()),
-        )
-    }
-
-    fn view_remote_pairing_section(&self) -> Element<'_, Message> {
-        let toggle = toggler(self.rppairing_enabled)
-            .label("")
-            .on_toggle(Message::ToggleRPPairing);
-
-        let row = components::list_row(
-            None,
-            t!("utilities_use_remote_pairing").to_string(),
-            Some(t!("utilities_remote_pairing_helper").to_string()),
-            Some(toggle.into()),
-        );
-
-        components::section(
-            t!("devices_section_remote_pairing").to_string(),
-            components::card(row),
+            "Pairing Files".to_string(),
+            components::card(components::list(rows)),
         )
     }
 
@@ -590,53 +536,80 @@ impl UtilitiesScreen {
                     color: Some(appearance::muted_text(theme)),
                 })
         };
-        let content: Element<'a, Message> = match &self.all_apps {
-            None => note(t!("utilities_loading")).into(),
-            Some(Err(e)) => components::copyable_error(e.clone(), appearance::FONT_CAPTION),
-            Some(Ok(apps)) if apps.is_empty() => note(t!("device_apps_none")).into(),
+        let (title, content): (String, Element<'a, Message>) = match &self.all_apps {
+            None => (
+                "Installed Apps".to_string(),
+                note("Loading apps…").into(),
+            ),
+            Some(Err(e)) => (
+                "Installed Apps".to_string(),
+                components::copyable_error(e.clone(), appearance::FONT_CAPTION),
+            ),
+            Some(Ok(apps)) if apps.is_empty() => (
+                "Installed Apps (0)".to_string(),
+                note("No apps installed.").into(),
+            ),
             Some(Ok(apps)) => {
-                let can_enable_jit = self.developer.as_ref().is_some_and(|d| d.is_ready());
-                let rows = apps.iter().map(|app| {
-                    let details: Vec<String> = [
-                        app.size.map(super::package::format_size),
-                        app.version.clone(),
-                        Some(app.bundle_id.clone()),
-                    ]
-                    .into_iter()
-                    .flatten()
+                let q = self.app_search.trim().to_lowercase();
+                let filtered: Vec<&InstalledApp> = apps
+                    .iter()
+                    .filter(|a| {
+                        q.is_empty()
+                            || a.name.to_lowercase().contains(&q)
+                            || a.bundle_id.to_lowercase().contains(&q)
+                    })
                     .collect();
-                    let jit = app.debuggable.then(|| {
-                        let enable = Message::Developer(
-                            device.udid.clone(),
-                            device_tools::Message::EnableJit(app.clone()),
-                        );
-                        button(text(t!("dev_jit")))
-                            .on_press_maybe(can_enable_jit.then_some(enable))
-                            .style(appearance::s_button)
-                    });
-                    components::list_row(
-                        None,
-                        app.name.clone(),
-                        Some(details.join(" · ")),
-                        Some(
-                            row![
-                                jit,
-                                button(text(t!("device_apps_uninstall")))
-                                    .on_press(Message::Uninstall(device.clone(), app.clone()))
+                let can_enable_jit = self.developer.as_ref().is_some_and(|d| d.is_ready());
+                let search = text_input("Filter by name or bundle ID…", &self.app_search)
+                    .on_input(Message::AppSearchChanged)
+                    .style(appearance::s_text_input)
+                    .padding(appearance::SPACE_S)
+                    .width(Fill);
+                let rows: Vec<Element<'a, Message>> = filtered
+                    .into_iter()
+                    .map(|app| {
+                        let details: Vec<String> = [
+                            app.size.map(super::package::format_size),
+                            app.version.clone(),
+                            Some(app.bundle_id.clone()),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                        let mut trailing = row![].spacing(appearance::SPACE_S);
+                        if app.debuggable {
+                            let enable = Message::Developer(
+                                device.udid.clone(),
+                                device_tools::Message::EnableJit(app.clone()),
+                            );
+                            trailing = trailing.push(
+                                button(text("JIT"))
+                                    .on_press_maybe(can_enable_jit.then_some(enable))
                                     .style(appearance::s_button),
-                            ]
-                            .spacing(appearance::SPACE_S)
-                            .into(),
-                        ),
-                    )
-                });
-                components::list(rows.collect())
+                            );
+                        }
+                        trailing = trailing.push(
+                            button(text("Uninstall"))
+                                .on_press(Message::Uninstall(device.clone(), app.clone()))
+                                .style(appearance::ghost_button),
+                        );
+                        components::list_row(
+                            None,
+                            app.name.clone(),
+                            Some(details.join(" · ")),
+                            Some(trailing.into()),
+                        )
+                    })
+                    .collect();
+                let body = if rows.is_empty() {
+                    column![search, note("No matching apps.")].spacing(appearance::SPACE_S)
+                } else {
+                    column![search, components::list(rows)].spacing(appearance::SPACE_S)
+                };
+                (format!("Installed Apps ({})", apps.len()), body.into())
             }
         };
-        components::section(
-            t!("device_apps_title").to_string(),
-            components::card(content),
-        )
+        components::section(title, components::card(content))
     }
 
     fn app_key(app: &SignerAppReal) -> String {

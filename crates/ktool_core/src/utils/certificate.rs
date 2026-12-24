@@ -56,17 +56,39 @@ impl CertificateIdentity {
         })?;
 
         let (key_der, cert_der, extra_ders) = if let Some((_, chain)) = store.private_key_chain() {
-            let leaf = chain
-                .chain()
-                .first()
-                .ok_or_else(|| Error::Certificate("The .p12 file contains no certificate".into()))?;
-            let extras: Vec<Vec<u8>> = chain
+            // Some third-party .p12 exports put WWDR/Root CAs before the leaf cert.
+            // Prefer the first certificate that is not a CA certificate.
+            let parsed_chain: Vec<_> = chain
                 .chain()
                 .iter()
-                .skip(1)
-                .map(|c| c.as_der().to_vec())
+                .map(|c| {
+                    let der = c.as_der().to_vec();
+                    let is_ca = CapturedX509Certificate::from_der(der.clone())
+                        .ok()
+                        .and_then(|x| x.subject_common_name())
+                        .is_some_and(|cn| {
+                            cn.starts_with("Apple Worldwide Developer Relations")
+                                || cn.starts_with("Apple Root CA")
+                                || cn.starts_with("Apple Inc. Root Certificate")
+                        });
+                    (der, is_ca)
+                })
                 .collect();
-            (chain.key().to_vec(), leaf.as_der().to_vec(), extras)
+            let leaf_idx = parsed_chain
+                .iter()
+                .position(|(_, is_ca)| !*is_ca)
+                .unwrap_or(0);
+            let leaf = parsed_chain
+                .get(leaf_idx)
+                .map(|(der, _)| der.clone())
+                .ok_or_else(|| Error::Certificate("The .p12 file contains no certificate".into()))?;
+            let extras: Vec<Vec<u8>> = parsed_chain
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| *i != leaf_idx)
+                .map(|(_, (der, _))| der)
+                .collect();
+            (chain.key().to_vec(), leaf, extras)
         } else {
             let mut key_found = None;
             let mut cert_found = None;
@@ -620,7 +642,8 @@ impl CertificateIdentity {
 
         settings.set_signing_key(signing_key.as_key_info_signer(), signing_cert);
         settings.set_signing_time(chrono::Utc::now());
-        if settings.chain_apple_certificates().is_none() {
+        let chained = settings.chain_apple_certificates();
+        if chained.is_none() {
             for extra in &self.extra_certs {
                 settings.chain_certificate(extra.clone());
             }

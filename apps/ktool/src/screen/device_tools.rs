@@ -32,6 +32,7 @@ pub enum Message {
     LogLines(Vec<String>),
     LogsFailed(String),
     FilterChanged(String),
+    ClearLogs,
     CopyLogs,
 }
 
@@ -148,6 +149,7 @@ impl DeveloperTools {
                 self.notice = Some(Err(error));
             }
             Message::FilterChanged(filter) => self.log_filter = filter,
+            Message::ClearLogs => self.log_lines.clear(),
             Message::CopyLogs => {
                 let lines: Vec<&str> = self.matching_lines().collect();
                 return iced::clipboard::write(lines.join("\n"));
@@ -174,15 +176,15 @@ impl DeveloperTools {
             .filter(move |line| filter.is_empty() || line.to_lowercase().contains(&filter))
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, spin_angle: f32) -> Element<'_, Message> {
         let mut rows = vec![
-            self.view_image(),
+            self.view_image(spin_angle),
             components::list_row(
                 None,
-                t!("dev_screenshot").to_string(),
+                "Screenshot".to_string(),
                 None,
                 Some(
-                    button(text(t!("dev_screenshot_take")))
+                    button(text("Capture…"))
                         .on_press_maybe(self.is_ready().then_some(Message::Screenshot))
                         .style(appearance::s_button)
                         .into(),
@@ -193,7 +195,7 @@ impl DeveloperTools {
         match &self.notice {
             Some(Ok(message)) => rows.push(
                 text(message)
-                    .size(appearance::FONT_BODY)
+                    .size(appearance::FONT_CAPTION)
                     .style(|theme: &iced::Theme| text::Style {
                         color: Some(theme.palette().success),
                     })
@@ -206,49 +208,60 @@ impl DeveloperTools {
             None => {}
         }
         components::section(
-            t!("dev_title").to_string(),
+            "Developer".to_string(),
             components::card(components::list(rows)),
         )
     }
 
-    fn view_image(&self) -> Element<'_, Message> {
-        let title = t!("dev_image").to_string();
+    fn view_image(&self, spin_angle: f32) -> Element<'_, Message> {
+        let title = "Developer Disk Image".to_string();
         let status = match &self.status {
-            None => return components::list_row(None, title, Some(t!("utilities_loading").to_string()), None),
+            None => {
+                return components::list_row(
+                    None,
+                    title,
+                    Some("Checking…".to_string()),
+                    Some(
+                        appearance::svg_icon_spin(
+                            appearance::Icon::Loader,
+                            15.0,
+                            spin_angle,
+                            appearance::primary_text,
+                        )
+                        .into(),
+                    ),
+                );
+            }
             Some(Err(e)) => return components::copyable_error(e.clone(), appearance::FONT_CAPTION),
             Some(Ok(status)) => status,
         };
         let is_off = status.developer_mode == Some(false);
-        let help = if is_off {
-            t!("dev_mode_off")
+        let subtitle = if is_off {
+            "Developer Mode is off on this device."
         } else {
-            t!("dev_image_help")
+            "Required for screenshots and JIT."
         };
         let action = if status.image_mounted {
-            components::status_pill(StatusKind::Ok, t!("dev_mounted").to_string())
+            components::status_pill(StatusKind::Ok, "Mounted".to_string())
         } else {
-            let label = if self.busy {
-                t!("utilities_loading")
-            } else {
-                t!("dev_mount")
-            };
+            let label = if self.busy { "Mounting…" } else { "Mount" };
             button(text(label))
                 .on_press_maybe((!self.busy && !is_off).then_some(Message::Mount))
                 .style(appearance::s_button)
                 .into()
         };
-        components::list_row(None, title, Some(help.to_string()), Some(action))
+        components::list_row(None, title, Some(subtitle.to_string()), Some(action))
     }
 
     fn view_logs(&self) -> Element<'_, Message> {
         let (label, message) = if self.log_task.is_some() {
-            (t!("dev_logs_stop"), Message::StopLogs)
+            ("Stop", Message::StopLogs)
         } else {
-            (t!("dev_logs_start"), Message::StartLogs)
+            ("Start", Message::StartLogs)
         };
         let header = components::list_row(
             None,
-            t!("dev_logs").to_string(),
+            "Live Logs".to_string(),
             None,
             Some(
                 button(text(label))
@@ -265,17 +278,25 @@ impl DeveloperTools {
         lines.reverse();
         let log = text(lines.join("\n"))
             .font(appearance::mono_font())
-            .size(appearance::FONT_CAPTION);
+            .size(12.0);
         column![
             header,
             row![
-                text_input(&t!("dev_logs_filter"), &self.log_filter)
+                text_input("Filter logs…", &self.log_filter)
                     .on_input(Message::FilterChanged)
                     .style(appearance::s_text_input)
-                    .padding(appearance::SPACE_S),
-                button(text(t!("utilities_copy")))
-                    .on_press(Message::CopyLogs)
-                    .style(appearance::s_button),
+                    .padding(appearance::SPACE_S)
+                    .width(Fill),
+                button(text("Clear"))
+                    .on_press(Message::ClearLogs)
+                    .style(appearance::ghost_button),
+                button(appearance::icon_label(
+                    appearance::Icon::Copy,
+                    "Copy",
+                    13.0,
+                ))
+                .on_press(Message::CopyLogs)
+                .style(appearance::s_button),
             ]
             .spacing(appearance::SPACE_S),
             container(
@@ -286,7 +307,18 @@ impl DeveloperTools {
                     .height(Fill)
                     .anchor_bottom(),
             )
-            .height(280),
+            .width(Fill)
+            .height(280)
+            .padding(appearance::SPACE_S)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(appearance::raised(theme, 0.02))),
+                border: iced::Border {
+                    width: 1.0,
+                    color: appearance::border_color(theme),
+                    radius: appearance::RADIUS_M.into(),
+                },
+                ..Default::default()
+            }),
         ]
         .spacing(appearance::SPACE_S)
         .into()

@@ -86,7 +86,7 @@ pub(crate) fn title_and_hint(kind: InstallErrorKind) -> (String, String) {
     match kind {
         InstallErrorKind::IdentityInvalidOrRevoked => (
             "Signing certificate rejected or revoked (0xe8008018)".to_string(),
-            "iOS refused the signing identity. Retrying the same certificate will not fix this.\n• Public/shared Enterprise certificates can be blacklisted on the device (PPQ) even if ocsp.apple.com says 'good'.\n• Verify Date & Time is set to Automatic on both your iPhone and computer.\n• Switch to a different .p12 + .mobileprovision pair, an App Store Connect .p8 key, or a personal Apple ID.".to_string(),
+            "iOS refused the signing identity. Retrying the same certificate will not fix this.\n• Run 'Check' on the certificate in Settings → Signing to verify live Apple OCSP status.\n• Public/shared Enterprise certificates can also be blacklisted on the device (PPQ) even if OCSP says 'good'.\n• Verify Date & Time is set to Automatic on both your iPhone and computer.\n• Sign in with Apple ID, or switch to a valid, non-revoked .p12 + .mobileprovision pair or App Store Connect .p8 key.".to_string(),
         ),
         InstallErrorKind::ProfileMismatch => (
             "Provisioning profile mismatch (0xe8008015)".to_string(),

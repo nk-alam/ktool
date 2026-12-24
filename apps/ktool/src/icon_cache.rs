@@ -70,6 +70,39 @@ fn semaphore() -> &'static tokio::sync::Semaphore {
     SEM.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_FETCHES))
 }
 
+/// Total bytes used by cached remote icons on disk.
+pub fn cache_size_bytes() -> u64 {
+    let Some(dir) = cache_dir() else {
+        return 0;
+    };
+    std::fs::read_dir(dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// Removes all cached remote icons from disk and returns the count deleted.
+pub fn clear_cache() -> usize {
+    let Some(dir) = cache_dir() else {
+        return 0;
+    };
+    let mut removed = 0;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
 /// Fetches an app icon by HTTPS URL (hitting disk cache first) and returns an
 /// antialiased rounded-square `iced::widget::image::Handle`.
 pub async fn load_or_fetch(url: String) -> Option<ui_image::Handle> {

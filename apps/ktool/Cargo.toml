@@ -28,7 +28,7 @@ ktool_core = { path = "../../crates/ktool_core", features = ["tweaks"] }
 ktool_utils = { path = "../../crates/ktool_utils" }
 ktool_store = { path = "../../crates/ktool_store" }
 
-iced = { version = "0.14", features = ["image-without-codecs", "advanced", "svg"] }
+iced = { version = "0.14", features = ["image-without-codecs", "advanced", "svg", "canvas"] }
 wgpu = { version = "27.0", default-features = false, features = ["std"] }     # Power references
 tray-icon = { version = "0.21", default-features = false }                    # System tray icon
 rfd = "0.16"                                                                  # File dialogs

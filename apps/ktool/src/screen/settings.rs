@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use iced::widget::{button, checkbox, column, container, pick_list, row, text, text_input};
+use iced::widget::{button, column, container, pick_list, row, text, text_input, toggler};
 use iced::{Alignment, Element, Fill, Task, Theme};
 use ktool_store::AccountStore;
 use rust_i18n::t;
@@ -29,9 +29,9 @@ impl SettingsTab {
     fn label(self) -> &'static str {
         match self {
             Self::General => "General",
-            Self::Signing => "Signing & Certs",
+            Self::Signing => "Signing",
             Self::Sources => "Sources",
-            Self::Troubleshooting => "Troubleshooting",
+            Self::Troubleshooting => "Diagnostics",
             Self::About => "About",
         }
     }
@@ -96,6 +96,12 @@ pub enum Message {
     AddCertProfile,
     SelectCertProfile(String),
     RemoveCertProfile(String),
+    CheckCertStatus(String),
+    CertStatusChecked {
+        id: String,
+        status: String,
+        detail: Option<String>,
+    },
     // App Store Connect .p8 API key
     PickAscP8,
     AscP8Picked(Option<std::path::PathBuf>),
@@ -130,6 +136,8 @@ pub enum Message {
     SaveEditSource(String),
     CancelEditSource,
     RemoveSource(String),
+    CopySourceUrl(String),
+    OpenSourceUrl(String),
     TestSource(String, String),
     SourceTestResult(String, Result<(u64, String, usize), String>),
     TestAllSources(Vec<(String, String)>),
@@ -141,6 +149,8 @@ pub enum Message {
     TestAnisetteServer,
     AnisetteTestResult(Result<(u64, String), String>),
     OpenDataFolder,
+    CopyDataPath,
+    ClearIconCache,
     // About & assets
     OpenLink(std::borrow::Cow<'static, str>),
     CheckForUpdates,
@@ -197,6 +207,7 @@ pub struct SettingsScreen {
     draft_provision_path: Option<std::path::PathBuf>,
     draft_p12_password: String,
     cert_status: Option<(bool, String)>,
+    checking_certs: HashMap<String, bool>,
     // App Store Connect .p8 API key draft
     draft_p8_path: Option<std::path::PathBuf>,
     draft_asc_key_id: String,
@@ -222,6 +233,8 @@ pub struct SettingsScreen {
     edit_source_url: String,
     source_tests: HashMap<String, Result<(u64, String, usize), String>>,
     testing_sources: HashMap<String, bool>,
+    cache_bytes: u64,
+    cache_status: Option<String>,
 }
 
 impl SettingsScreen {
@@ -243,6 +256,7 @@ impl SettingsScreen {
             draft_provision_path: None,
             draft_p12_password: String::new(),
             cert_status: None,
+            checking_certs: HashMap::new(),
             draft_p8_path: None,
             draft_asc_key_id: String::new(),
             draft_asc_issuer_id: String::new(),
@@ -265,7 +279,33 @@ impl SettingsScreen {
             edit_source_url: String::new(),
             source_tests: HashMap::new(),
             testing_sources: HashMap::new(),
+            cache_bytes: crate::icon_cache::cache_size_bytes(),
+            cache_status: None,
         }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.anisette_testing
+            || self.asc_testing
+            || !self.testing_sources.is_empty()
+            || !self.checking_certs.is_empty()
+    }
+
+    pub fn set_cert_checking(&mut self, id: String, checking: bool) {
+        if checking {
+            self.checking_certs.insert(id, true);
+        } else {
+            self.checking_certs.remove(&id);
+        }
+    }
+
+    pub fn set_cert_check_note(&mut self, is_err: bool, msg: String) {
+        self.cert_status = Some((is_err, msg));
+    }
+
+    pub fn clear_source_test(&mut self, id: &str) {
+        self.source_tests.remove(id);
+        self.testing_sources.remove(id);
     }
 
     pub fn draft_source(&self) -> (&str, &str) {
@@ -291,6 +331,16 @@ impl SettingsScreen {
         self.edit_source_name.clear();
         self.edit_source_url.clear();
         self.source_status = Some((false, msg));
+    }
+
+    pub fn cancel_source_edit_if_active(&mut self) -> bool {
+        if self.editing_source_id.take().is_some() {
+            self.edit_source_name.clear();
+            self.edit_source_url.clear();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -364,6 +414,20 @@ impl SettingsScreen {
             }
             Message::OpenDataFolder => {
                 let _ = open::that(crate::defaults::get_data_path());
+                Task::none()
+            }
+            Message::CopyDataPath => {
+                iced::clipboard::write(crate::defaults::get_data_path().display().to_string())
+            }
+            Message::ClearIconCache => {
+                let removed = crate::icon_cache::clear_cache();
+                self.cache_bytes = crate::icon_cache::cache_size_bytes();
+                self.cache_status = Some(format!("Cleared {removed} cached icon(s)."));
+                Task::none()
+            }
+            Message::CopySourceUrl(url) => iced::clipboard::write(url),
+            Message::OpenSourceUrl(url) => {
+                let _ = open::that(url);
                 Task::none()
             }
             Message::PickCertP12 => Task::perform(
@@ -669,6 +733,8 @@ impl SettingsScreen {
         theme_pref: ThemePreference,
         exporting_p12: bool,
         updates: &'a UpdateStatus,
+        layout: appearance::LayoutMode,
+        spin_angle: f32,
     ) -> Element<'a, Message> {
         let Some(store) = account_store else {
             return components::page(
@@ -681,18 +747,19 @@ impl SettingsScreen {
 
         let tabs = self.view_tab_bar();
         let tab_body: Element<'a, Message> = match self.active_tab {
-            SettingsTab::General => self.view_general_tab(selected_locale, theme_pref),
-            SettingsTab::Signing => self.view_signing_tab(store, exporting_p12),
-            SettingsTab::Sources => self.view_sources_tab(store),
-            SettingsTab::Troubleshooting => self.view_troubleshooting_tab(),
+            SettingsTab::General => self.view_general_tab(selected_locale, theme_pref, layout),
+            SettingsTab::Signing => self.view_signing_tab(store, exporting_p12, spin_angle),
+            SettingsTab::Sources => self.view_sources_tab(store, layout, spin_angle),
+            SettingsTab::Troubleshooting => self.view_troubleshooting_tab(spin_angle),
             SettingsTab::About => self.view_about_tab(updates),
         };
 
-        components::page(
+        components::page_with_max(
             t!("nav_settings").to_string(),
-            Some("Configure appearance, signing credentials, Apps Store repos, and diagnostics.".to_string()),
+            None,
             Vec::new(),
             column![tabs, tab_body].spacing(appearance::SPACE_L).into(),
+            layout.content_max_width(),
         )
     }
 
@@ -704,7 +771,7 @@ impl SettingsScreen {
             SettingsTab::Troubleshooting,
             SettingsTab::About,
         ];
-        let mut bar = row![].spacing(appearance::SPACE_XS).width(Fill);
+        let mut bar = row![].spacing(appearance::SPACE_XS);
         for tab in tabs {
             let active = self.active_tab == tab;
             let label_content = row![
@@ -730,7 +797,6 @@ impl SettingsScreen {
         }
         container(bar.wrap())
             .padding(appearance::SPACE_XS)
-            .width(Fill)
             .style(|t: &Theme| container::Style {
                 background: Some(iced::Background::Color(appearance::surface_card(t))),
                 border: iced::Border {
@@ -747,59 +813,85 @@ impl SettingsScreen {
         &'a self,
         selected_locale: &'a Option<String>,
         theme_pref: ThemePreference,
+        layout: appearance::LayoutMode,
     ) -> Element<'a, Message> {
         let auto_start_enabled = crate::startup::auto_start_enabled();
+        let m = appearance::mod_key_label();
 
-        let theme_cards = row![
-            theme_option_card(
-                appearance::Icon::Monitor,
-                "System",
-                theme_pref == ThemePreference::System,
-                ThemePreference::System,
-            ),
-            theme_option_card(
-                appearance::Icon::Moon,
-                "Dark",
-                theme_pref == ThemePreference::Dark,
-                ThemePreference::Dark,
-            ),
-            theme_option_card(
-                appearance::Icon::Sun,
-                "Light",
-                theme_pref == ThemePreference::Light,
-                ThemePreference::Light,
-            ),
-        ]
-        .spacing(appearance::SPACE_S)
-        .width(Fill);
+        let theme_cards: Element<'a, Message> = if matches!(layout, appearance::LayoutMode::Compact)
+        {
+            column![
+                theme_option_card(
+                    appearance::Icon::Monitor,
+                    "System",
+                    theme_pref == ThemePreference::System,
+                    ThemePreference::System,
+                ),
+                theme_option_card(
+                    appearance::Icon::Moon,
+                    "Dark",
+                    theme_pref == ThemePreference::Dark,
+                    ThemePreference::Dark,
+                ),
+                theme_option_card(
+                    appearance::Icon::Sun,
+                    "Light",
+                    theme_pref == ThemePreference::Light,
+                    ThemePreference::Light,
+                ),
+            ]
+            .spacing(appearance::SPACE_S)
+            .into()
+        } else {
+            row![
+                theme_option_card(
+                    appearance::Icon::Monitor,
+                    "System",
+                    theme_pref == ThemePreference::System,
+                    ThemePreference::System,
+                ),
+                theme_option_card(
+                    appearance::Icon::Moon,
+                    "Dark",
+                    theme_pref == ThemePreference::Dark,
+                    ThemePreference::Dark,
+                ),
+                theme_option_card(
+                    appearance::Icon::Sun,
+                    "Light",
+                    theme_pref == ThemePreference::Light,
+                    ThemePreference::Light,
+                ),
+            ]
+            .spacing(appearance::SPACE_S)
+            .width(Fill)
+            .into()
+        };
 
         let appearance_row = container(
             column![
                 text("Appearance")
                     .font(appearance::bold_font())
                     .size(appearance::FONT_BODY),
-                text("Choose System, Dark, or Light theme — WCAG AA verified contrast in every mode.")
-                    .size(appearance::FONT_CAPTION)
-                    .style(|t: &Theme| text::Style {
-                        color: Some(appearance::muted_text(t)),
-                    }),
-                container(theme_cards).padding(iced::Padding {
-                    top: appearance::SPACE_XS,
-                    bottom: appearance::SPACE_S,
-                    ..iced::Padding::ZERO
-                }),
+                theme_cards,
             ]
-            .spacing(appearance::SPACE_XS),
+            .spacing(appearance::SPACE_S),
         )
+        .padding(iced::Padding {
+            bottom: appearance::SPACE_XS,
+            ..iced::Padding::ZERO
+        })
         .width(Fill);
 
         let auto_start_row = components::list_row(
             None,
             t!("settings_launch_on_startup").to_string(),
-            Some(t!("settings_app_helper").to_string()),
+            Some("Keep running in tray for background refresh.".to_string()),
             Some(
-                container(checkbox(auto_start_enabled).on_toggle(Message::ToggleAutoStart))
-                    .padding(iced::Padding::ZERO.horizontal(appearance::SPACE_XS))
+                toggler(auto_start_enabled)
+                    .on_toggle(Message::ToggleAutoStart)
+                    .size(19.0)
+                    .style(appearance::s_toggler)
                     .into(),
             ),
         );
@@ -807,19 +899,20 @@ impl SettingsScreen {
         let language_row = components::list_row(
             None,
             t!("settings_language").to_string(),
-            Some("Restart may be needed for some translated system dialogs.".to_string()),
+            None,
             Some(self.view_language_picker(selected_locale)),
         );
 
         let shortcuts = components::section(
-            "Keyboard Shortcuts".to_string(),
+            "Shortcuts".to_string(),
             components::card(components::list(vec![
-                shortcut_row("Install screen", &["Ctrl / Cmd + 1"]),
-                shortcut_row("Apps Store", &["Ctrl / Cmd + 2"]),
-                shortcut_row("My Apps", &["Ctrl / Cmd + 3"]),
-                shortcut_row("Device tools", &["Ctrl / Cmd + 4"]),
-                shortcut_row("Settings", &["Ctrl / Cmd + 5", "Ctrl / Cmd + ,"]),
-                shortcut_row("Open .ipa file", &["Ctrl / Cmd + O"]),
+                shortcut_row("Install", vec![format!("{m} 1")]),
+                shortcut_row("Apps Store", vec![format!("{m} 2")]),
+                shortcut_row("My Apps", vec![format!("{m} 3")]),
+                shortcut_row("Device Tools", vec![format!("{m} 4")]),
+                shortcut_row("Settings", vec![format!("{m} 5"), format!("{m} ,")]),
+                shortcut_row("Open Package", vec![format!("{m} O")]),
+                shortcut_row("Refresh View", vec![format!("{m} R")]),
             ])),
         );
 
@@ -842,6 +935,7 @@ impl SettingsScreen {
         &'a self,
         store: &'a AccountStore,
         exporting_p12: bool,
+        spin_angle: f32,
     ) -> Element<'a, Message> {
         let mut accounts: Vec<_> = store.accounts().iter().collect();
         accounts.sort_by_key(|(email, _)| *email);
@@ -849,42 +943,22 @@ impl SettingsScreen {
             .selected_account()
             .and_then(|acc| accounts.iter().position(|(e, _)| *e == acc.email()));
 
-        let summary_label = if let Some(cert) = store.selected_cert() {
-            (
-                components::StatusKind::Ok,
-                format!("Default: Certificate · {}", cert.label),
-            )
+        let summary_label = if let Some(acc) = store.selected_account() {
+            (components::StatusKind::Ok, format!("Apple ID · {}", acc.email()))
+        } else if let Some(cert) = store.selected_cert() {
+            (components::StatusKind::Info, format!("Cert · {}", cert.label))
         } else if let Some(key) = store.selected_asc_key() {
-            (
-                components::StatusKind::Ok,
-                format!("Default: ASC API · {}", key.label),
-            )
-        } else if let Some(acc) = store.selected_account() {
-            (
-                components::StatusKind::Info,
-                format!("Default: Apple ID · {}", acc.email()),
-            )
+            (components::StatusKind::Info, format!("ASC · {}", key.label))
         } else {
-            (
-                components::StatusKind::Neutral,
-                "Default: Ad-Hoc (no Apple ID or certificate configured)".to_string(),
-            )
+            (components::StatusKind::Neutral, "Ad-Hoc".to_string())
         };
 
         let summary_card = components::card(
             row![
-                column![
-                    text("Active Signing Mode")
-                        .font(appearance::bold_font())
-                        .size(appearance::FONT_BODY),
-                    text("Apple ID login is completely optional. Import a .p12 certificate, an App Store Connect .p8 key, or use Ad-Hoc.")
-                        .size(appearance::FONT_CAPTION)
-                        .style(|t: &Theme| text::Style {
-                            color: Some(appearance::muted_text(t)),
-                        }),
-                ]
-                .spacing(2)
-                .width(Fill),
+                text("Active Default")
+                    .font(appearance::bold_font())
+                    .size(appearance::FONT_BODY)
+                    .width(Fill),
                 components::status_pill(summary_label.0, summary_label.1),
             ]
             .spacing(appearance::SPACE_M)
@@ -894,10 +968,7 @@ impl SettingsScreen {
 
         let mut body = column![
             summary_card,
-            self.view_offline_certs_section(store),
-            self.view_asc_keys_section(store),
             self.view_account_section(&accounts, selected_index),
-            self.view_csr_builder_section(),
         ]
         .spacing(appearance::SPACE_L);
 
@@ -913,6 +984,11 @@ impl SettingsScreen {
             }));
         }
 
+        body = body
+            .push(self.view_offline_certs_section(store, spin_angle))
+            .push(self.view_asc_keys_section(store))
+            .push(self.view_csr_builder_section());
+
         body.into()
     }
 
@@ -925,12 +1001,30 @@ impl SettingsScreen {
 
         if accounts.is_empty() {
             rows.push(
-                text("No Apple ID signed in (optional — only needed for free 7-day or personal team signing).")
-                    .size(appearance::FONT_CAPTION)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(appearance::muted_text(theme)),
-                    })
-                    .into(),
+                row![
+                    appearance::icon_badge(
+                        appearance::Icon::User,
+                        36.0,
+                        17.0,
+                        appearance::primary_text,
+                    ),
+                    column![
+                        text("Sign in with your Apple ID")
+                            .font(appearance::bold_font())
+                            .size(appearance::FONT_BODY),
+                        text("Primary signing method for free 7-day or paid developer teams.")
+                            .size(appearance::FONT_CAPTION)
+                            .style(|theme: &Theme| text::Style {
+                                color: Some(appearance::muted_text(theme)),
+                            }),
+                    ]
+                    .spacing(2)
+                    .width(Fill),
+                    components::status_pill(components::StatusKind::Info, "Recommended".to_string()),
+                ]
+                .spacing(appearance::SPACE_M)
+                .align_y(Alignment::Center)
+                .into(),
             );
         } else {
             for (index, (email, account)) in accounts.iter().enumerate() {
@@ -1018,12 +1112,17 @@ impl SettingsScreen {
             }
         }
 
+        let add_account_label = if accounts.is_empty() {
+            "Sign in with Apple ID".to_string()
+        } else {
+            t!("settings_add_account").to_string()
+        };
         let mut action_buttons = row![
-            button(text("Continue with Browser \u{2197}"))
-                .on_press(Message::StartBrowserAuth)
-                .style(appearance::p_button),
-            button(text(t!("settings_add_account")))
+            button(text(add_account_label))
                 .on_press(Message::ShowLogin)
+                .style(appearance::p_button),
+            button(text("Continue in Browser \u{2197}"))
+                .on_press(Message::StartBrowserAuth)
                 .style(appearance::s_button),
         ]
         .spacing(appearance::SPACE_S);
@@ -1037,19 +1136,11 @@ impl SettingsScreen {
         }
 
         components::section(
-            "Apple ID (Optional)".to_string(),
+            "Apple ID".to_string(),
             components::card(
-                column![
-                    components::list(rows),
-                    text(t!("settings_account_helper"))
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
-                        }),
-                    action_buttons.wrap(),
-                ]
-                .spacing(appearance::SPACE_M)
-                .into(),
+                column![components::list(rows), action_buttons.wrap()]
+                    .spacing(appearance::SPACE_M)
+                    .into(),
             ),
         )
     }
@@ -1071,9 +1162,39 @@ impl SettingsScreen {
             ktool_core::CertificateIdentity::from_p12(&p12_bytes, &self.draft_p12_password)
                 .map_err(|e| e.to_string())?;
         let cert_info = identity.info().map_err(|e| e.to_string())?;
+        if cert_info.is_expired {
+            return Err(format!(
+                "Certificate expired on {}. Import a valid .p12 certificate.",
+                cert_info.expires_at
+            ));
+        }
         let provision = ktool_core::MobileProvision::load_with_path(&prov_path)
             .map_err(|e| format!("Failed to read .mobileprovision: {e}"))?;
         let prov_info = provision.inspect().map_err(|e| e.to_string())?;
+        if prov_info.is_expired {
+            return Err(format!(
+                "Provisioning profile expired on {}. Import a valid .mobileprovision.",
+                prov_info.expires_at
+            ));
+        }
+        if let Some(cert) = &identity.cert
+            && let Ok(cert_der) = cert.encode_der()
+            && matches!(provision.includes_certificate(&cert_der), Ok(false))
+        {
+            return Err(format!(
+                "The .p12 certificate '{}' does not match provisioning profile '{}'. Select a matching pair.",
+                cert_info.common_name, prov_info.name
+            ));
+        }
+
+        let status_msg = if prov_info.profile_kind == ktool_core::ProfileKind::AppStore {
+            "Saved — App Store profile (Export only; cannot install over USB).".to_string()
+        } else {
+            format!(
+                "Saved {} certificate securely to keyring.",
+                prov_info.profile_kind
+            )
+        };
 
         let profile = ktool_store::CertificateProfile::new(
             cert_info.common_name,
@@ -1088,7 +1209,7 @@ impl SettingsScreen {
             &self.draft_p12_password,
         );
         self.draft_p12_password.clear();
-        self.cert_status = Some((false, "Certificate saved securely to keyring.".to_string()));
+        self.cert_status = Some((false, status_msg));
         Ok(profile)
     }
 
@@ -1128,15 +1249,39 @@ impl SettingsScreen {
         self.asc_status = Some((true, msg));
     }
 
-    fn view_offline_certs_section<'a>(&'a self, store: &'a AccountStore) -> Element<'a, Message> {
+    fn view_offline_certs_section<'a>(
+        &'a self,
+        store: &'a AccountStore,
+        spin_angle: f32,
+    ) -> Element<'a, Message> {
         let selected_id = store.selected_cert().map(|c| c.id.as_str());
+        let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
         let mut rows: Vec<Element<'a, Message>> = Vec::new();
         for cert in store.cert_profiles() {
             let is_sel = selected_id == Some(cert.id.as_str());
-            let scope = if cert.allows_all_devices {
-                "All devices (Enterprise/In-House)".to_string()
+            let is_expired = cert.expires_at < today;
+            let is_revoked = cert.is_revoked();
+            let is_checking = self.checking_certs.contains_key(&cert.id);
+            let (status_kind, status_label) = if is_expired {
+                (components::StatusKind::Danger, "Expired".to_string())
+            } else if is_revoked {
+                (components::StatusKind::Danger, "Revoked".to_string())
+            } else if cert.revocation_status.as_deref() == Some("good") {
+                (components::StatusKind::Ok, "Valid".to_string())
+            } else {
+                (components::StatusKind::Neutral, "Unchecked".to_string())
+            };
+            let scope_label = if cert.allows_all_devices {
+                "Enterprise"
             } else if cert.is_wildcard {
-                format!("Wildcard · {} device(s)", cert.device_count)
+                "Wildcard"
+            } else {
+                "Explicit"
+            };
+            let scope_detail = if cert.allows_all_devices {
+                "All devices".to_string()
+            } else if cert.is_wildcard {
+                format!("{} device(s)", cert.device_count)
             } else {
                 format!(
                     "{} · {} device(s)",
@@ -1144,12 +1289,39 @@ impl SettingsScreen {
                     cert.device_count
                 )
             };
-            let subtitle = format!(
-                "Team {} · Expires {} · {}",
+            let mut subtitle = format!(
+                "Team {} · Expires {} · {scope_label} ({scope_detail})",
                 cert.team_id.as_deref().unwrap_or("—"),
                 cert.expires_at,
-                scope
             );
+            if is_revoked
+                && let Some(detail) = &cert.revocation_detail
+            {
+                subtitle.push_str(&format!(" · Revoked: {detail}"));
+            } else if cert.revocation_status.as_deref() == Some("unknown")
+                && let Some(detail) = &cert.revocation_detail
+            {
+                subtitle.push_str(&format!(" · OCSP: {detail}"));
+            }
+            let check_icon: Element<'a, Message> = if is_checking {
+                appearance::svg_icon_spin(
+                    appearance::Icon::Refresh,
+                    13.0,
+                    spin_angle,
+                    appearance::primary_text,
+                )
+                .into()
+            } else {
+                appearance::svg_icon(appearance::Icon::Refresh, 13.0).into()
+            };
+            let check_btn = button(
+                row![check_icon, text("Check").size(appearance::FONT_CAPTION)]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+            )
+            .on_press_maybe((!is_checking).then(|| Message::CheckCertStatus(cert.id.clone())))
+            .padding([appearance::SPACE_XS + 1.0, appearance::SPACE_S])
+            .style(appearance::s_button);
             let select_btn = button(text(if is_sel { "Selected" } else { "Select" }))
                 .on_press_maybe((!is_sel).then(|| Message::SelectCertProfile(cert.id.clone())))
                 .style(if is_sel {
@@ -1164,7 +1336,17 @@ impl SettingsScreen {
                 None,
                 cert.label.clone(),
                 Some(subtitle),
-                Some(row![select_btn, remove_btn].spacing(appearance::SPACE_S).into()),
+                Some(
+                    row![
+                        components::status_pill(status_kind, status_label),
+                        check_btn,
+                        select_btn,
+                        remove_btn,
+                    ]
+                    .spacing(appearance::SPACE_XS + 2.0)
+                    .align_y(Alignment::Center)
+                    .into(),
+                ),
             ));
         }
 
@@ -1181,10 +1363,12 @@ impl SettingsScreen {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "Choose .mobileprovision".to_string());
 
+        let cert_ready =
+            self.draft_p12_path.is_some() && self.draft_provision_path.is_some();
         let mut form = column![
             components::field(
                 "Certificate & Provisioning Profile".to_string(),
-                Some("Offline KSign / ESign / Feather style — password is stored in your OS keyring.".to_string()),
+                Some("Password stored in OS keyring.".to_string()),
                 row![
                     button(text(p12_name))
                         .on_press(Message::PickCertP12)
@@ -1209,7 +1393,11 @@ impl SettingsScreen {
                         .width(Fill),
                     button(text("Import Certificate"))
                         .on_press(Message::AddCertProfile)
-                        .style(appearance::p_button),
+                        .style(if cert_ready {
+                            appearance::p_button
+                        } else {
+                            appearance::s_button
+                        }),
                 ]
                 .spacing(appearance::SPACE_S)
                 .align_y(Alignment::Center)
@@ -1229,7 +1417,7 @@ impl SettingsScreen {
         }
         content = content.push(form);
         components::section(
-            "Offline Certificates (.p12 + .mobileprovision)".to_string(),
+            "Offline Certificates (.p12 + .mobileprovision) — Optional".to_string(),
             components::card(content.into()),
         )
     }
@@ -1265,6 +1453,9 @@ impl SettingsScreen {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "Choose .p8 key".to_string());
 
+        let asc_ready = self.draft_p8_path.is_some()
+            && !self.draft_asc_key_id.trim().is_empty()
+            && !self.draft_asc_issuer_id.trim().is_empty();
         let mut form = column![
             row![
                 container(components::field(
@@ -1283,6 +1474,7 @@ impl SettingsScreen {
                     None,
                     button(text(p8_name))
                         .on_press(Message::PickAscP8)
+                        .padding([appearance::SPACE_S, appearance::SPACE_M])
                         .style(appearance::s_button)
                         .into(),
                 )),
@@ -1324,8 +1516,12 @@ impl SettingsScreen {
                 .style(appearance::s_button),
                 button(text("Save API Key"))
                     .on_press(Message::AddAscKey)
-                    .style(appearance::p_button),
-                button(text("Get key (Sign in with iPhone) \u{2197}"))
+                    .style(if asc_ready {
+                        appearance::p_button
+                    } else {
+                        appearance::s_button
+                    }),
+                button(text("App Store Connect \u{2197}"))
                     .on_press(Message::OpenLink(
                         "https://appstoreconnect.apple.com/access/integrations/api".into(),
                     ))
@@ -1347,7 +1543,7 @@ impl SettingsScreen {
         }
         content = content.push(form);
         components::section(
-            "App Store Connect API (.p8)".to_string(),
+            "App Store Connect API (.p8) — Optional".to_string(),
             components::card(content.into()),
         )
     }
@@ -1464,72 +1660,115 @@ impl SettingsScreen {
         ))
     }
 
-    fn view_sources_tab<'a>(&'a self, store: &'a AccountStore) -> Element<'a, Message> {
+    fn view_sources_tab<'a>(
+        &'a self,
+        store: &'a AccountStore,
+        layout: appearance::LayoutMode,
+        spin_angle: f32,
+    ) -> Element<'a, Message> {
         let configs = store.source_configs();
+        let enabled_count = configs.iter().filter(|s| s.enabled).count();
         let all_pairs: Vec<(String, String)> = configs
             .iter()
             .map(|s| (s.id.clone(), s.url.clone()))
             .collect();
+        let any_testing = !self.testing_sources.is_empty();
 
         let has_url = !self.draft_source_url.trim().is_empty();
-        let mut add_form = column![
-            row![
-                container(components::field(
-                    "Display Name (optional)".to_string(),
-                    None,
-                    text_input("Auto-detected from repo JSON", &self.draft_source_name)
-                        .on_input(Message::SourceNameChanged)
-                        .style(appearance::s_text_input)
-                        .padding(appearance::SPACE_S)
-                        .width(Fill)
-                        .into(),
-                ))
-                .width(iced::Length::FillPortion(1)),
-                container(components::field(
-                    "HTTPS Source URL (AltStore / SideStore / KSign / compatible JSON)".to_string(),
-                    None,
-                    text_input("https://example.com/apps.json", &self.draft_source_url)
-                        .on_input(Message::SourceUrlChanged)
-                        .on_submit_maybe(has_url.then_some(Message::AddSource))
-                        .style(appearance::s_text_input)
-                        .padding(appearance::SPACE_S)
-                        .width(Fill)
-                        .into(),
-                ))
-                .width(iced::Length::FillPortion(2)),
-            ]
-            .spacing(appearance::SPACE_S),
-            row![
-                button(appearance::icon_label_light(
-                    appearance::Icon::Plus,
-                    "Add Source",
-                    14.0,
-                ))
-                .on_press_maybe(has_url.then_some(Message::AddSource))
-                .style(appearance::p_button),
-                button(appearance::icon_label(
-                    appearance::Icon::Refresh,
-                    "Test All",
-                    14.0,
-                ))
-                .on_press_maybe((!all_pairs.is_empty()).then_some(Message::TestAllSources(all_pairs)))
-                .style(appearance::s_button),
-                button(text("Restore Official Defaults"))
-                    .on_press(Message::RestoreDefaultSources)
-                    .style(appearance::s_button),
-                container(text("")).width(Fill),
-                button(appearance::icon_label(
-                    appearance::Icon::Store,
-                    "Open Apps Store",
-                    14.0,
-                ))
+        let name_input = components::field(
+            "Name (optional)".to_string(),
+            None,
+            text_input("Auto-detected", &self.draft_source_name)
+                .on_input(Message::SourceNameChanged)
+                .style(appearance::s_text_input)
+                .padding(appearance::SPACE_S)
+                .width(Fill)
+                .into(),
+        );
+        let url_input = components::field(
+            "HTTPS Source URL".to_string(),
+            None,
+            text_input("https://example.com/apps.json", &self.draft_source_url)
+                .on_input(Message::SourceUrlChanged)
+                .on_submit_maybe(has_url.then_some(Message::AddSource))
+                .style(appearance::s_text_input)
+                .padding(appearance::SPACE_S)
+                .width(Fill)
+                .into(),
+        );
+        let form_fields: Element<'a, Message> =
+            if matches!(layout, appearance::LayoutMode::Compact) {
+                column![name_input, url_input]
+                    .spacing(appearance::SPACE_S)
+                    .into()
+            } else {
+                row![
+                    container(name_input).width(iced::Length::FillPortion(1)),
+                    container(url_input).width(iced::Length::FillPortion(2)),
+                ]
+                .spacing(appearance::SPACE_S)
+                .into()
+            };
+
+        let test_all_icon: Element<'a, Message> = if any_testing {
+            appearance::svg_icon_spin(
+                appearance::Icon::Refresh,
+                14.0,
+                spin_angle,
+                appearance::primary_text,
+            )
+            .into()
+        } else {
+            appearance::svg_icon(appearance::Icon::Refresh, 14.0).into()
+        };
+
+        let add_source_label: Element<'a, Message> = if has_url {
+            appearance::icon_label_light(appearance::Icon::Plus, "Add Source", 14.0)
+        } else {
+            appearance::icon_label(appearance::Icon::Plus, "Add Source", 14.0)
+        };
+        let add_btn = button(add_source_label)
+            .on_press_maybe(has_url.then_some(Message::AddSource))
+            .style(if has_url {
+                appearance::p_button
+            } else {
+                appearance::s_button
+            });
+        let test_all_btn = button(
+            row![test_all_icon, text("Test All").size(appearance::FONT_BODY)]
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center),
+        )
+        .on_press_maybe(
+            (!all_pairs.is_empty() && !any_testing).then_some(Message::TestAllSources(all_pairs)),
+        )
+        .style(appearance::s_button);
+        let restore_btn = button(text("Restore Defaults"))
+            .on_press(Message::RestoreDefaultSources)
+            .style(appearance::s_button);
+        let open_store_btn =
+            button(appearance::icon_label(appearance::Icon::Store, "Apps Store", 14.0))
                 .on_press(Message::OpenAppsStore)
-                .style(appearance::s_button),
+                .style(appearance::s_button);
+        let action_row: Element<'a, Message> = if matches!(layout, appearance::LayoutMode::Compact) {
+            row![add_btn, test_all_btn, restore_btn, open_store_btn]
+                .spacing(appearance::SPACE_S)
+                .wrap()
+                .into()
+        } else {
+            row![
+                add_btn,
+                test_all_btn,
+                restore_btn,
+                container(text("")).width(Fill),
+                open_store_btn,
             ]
             .spacing(appearance::SPACE_S)
-            .wrap(),
-        ]
-        .spacing(appearance::SPACE_M);
+            .align_y(Alignment::Center)
+            .into()
+        };
+
+        let mut add_form = column![form_fields, action_row].spacing(appearance::SPACE_M);
 
         if let Some((is_err, msg)) = &self.source_status {
             add_form = add_form.push(components::status_note(*is_err, msg.clone()));
@@ -1574,7 +1813,10 @@ impl SettingsScreen {
 
             let is_testing = self.testing_sources.get(&src.id).copied().unwrap_or(false);
             let status_pill: Option<Element<'a, Message>> = if is_testing {
-                Some(components::status_pill(components::StatusKind::Info, "Checking…".to_string()))
+                Some(components::status_pill(
+                    components::StatusKind::Info,
+                    "Checking…".to_string(),
+                ))
             } else {
                 self.source_tests.get(&src.id).map(|res| match res {
                     Ok((ms, _name, count)) => components::status_pill(
@@ -1589,87 +1831,116 @@ impl SettingsScreen {
             };
 
             let id_toggle = src.id.clone();
-            let toggle = checkbox(src.enabled).on_toggle(move |v| Message::ToggleSource(id_toggle.clone(), v));
+            let toggle = toggler(src.enabled)
+                .on_toggle(move |v| Message::ToggleSource(id_toggle.clone(), v))
+                .size(18.0)
+                .style(appearance::s_toggler);
+
+            let test_icon: Element<'a, Message> = if is_testing {
+                appearance::svg_icon_spin(
+                    appearance::Icon::Refresh,
+                    13.0,
+                    spin_angle,
+                    appearance::primary_text,
+                )
+                .into()
+            } else {
+                appearance::svg_icon(appearance::Icon::Refresh, 13.0).into()
+            };
 
             let mut header_line = row![
                 toggle,
-                text(src.name.clone())
-                    .font(appearance::bold_font())
-                    .size(appearance::FONT_BODY)
-                    .width(Fill),
-            ]
-            .spacing(appearance::SPACE_S)
-            .align_y(Alignment::Center);
-            if let Some(pill) = status_pill {
-                header_line = header_line.push(pill);
-            }
-
-            let actions = row![
-                button(appearance::icon_label(
-                    appearance::Icon::Refresh,
-                    "Test",
-                    13.0,
-                ))
-                .on_press_maybe((!is_testing).then(|| Message::TestSource(src.id.clone(), src.url.clone())))
-                .style(appearance::s_button),
-                button(appearance::icon_label(
-                    appearance::Icon::Edit,
-                    "Edit",
-                    13.0,
-                ))
-                .on_press(Message::BeginEditSource(
-                    src.id.clone(),
-                    src.name.clone(),
-                    src.url.clone(),
-                ))
-                .style(appearance::s_button),
-                button(appearance::icon_label_light(
-                    appearance::Icon::Trash,
-                    t!("options_remove").to_string(),
-                    13.0,
-                ))
-                .on_press(Message::RemoveSource(src.id.clone()))
-                .style(appearance::d_button),
-            ]
-            .spacing(appearance::SPACE_S)
-            .wrap();
-
-            rows.push(
                 column![
-                    header_line,
+                    text(src.name.clone())
+                        .font(appearance::bold_font())
+                        .size(appearance::FONT_BODY),
                     text(src.url.clone())
                         .size(appearance::FONT_CAPTION)
                         .font(appearance::mono_font())
                         .style(|t: &Theme| text::Style {
                             color: Some(appearance::muted_text(t)),
                         }),
-                    actions,
                 ]
-                .spacing(appearance::SPACE_XS)
-                .into(),
+                .spacing(2)
+                .width(Fill),
+            ]
+            .spacing(appearance::SPACE_M)
+            .align_y(Alignment::Center);
+            if let Some(pill) = status_pill {
+                header_line = header_line.push(pill);
+            }
+
+            let actions = row![
+                button(row![test_icon, text("Test").size(appearance::FONT_CAPTION)]
+                    .spacing(appearance::SPACE_XS)
+                    .align_y(Alignment::Center))
+                .on_press_maybe(
+                    (!is_testing).then(|| Message::TestSource(src.id.clone(), src.url.clone()))
+                )
+                .padding([5, 10])
+                .style(appearance::s_button),
+                button(appearance::svg_icon_themed(
+                    appearance::Icon::Copy,
+                    13.0,
+                    appearance::muted_text,
+                ))
+                .on_press(Message::CopySourceUrl(src.url.clone()))
+                .padding(6)
+                .style(appearance::ghost_button),
+                button(appearance::svg_icon_themed(
+                    appearance::Icon::ExternalLink,
+                    13.0,
+                    appearance::muted_text,
+                ))
+                .on_press(Message::OpenSourceUrl(src.url.clone()))
+                .padding(6)
+                .style(appearance::ghost_button),
+                button(appearance::svg_icon_themed(
+                    appearance::Icon::Edit,
+                    13.0,
+                    appearance::muted_text,
+                ))
+                .on_press(Message::BeginEditSource(
+                    src.id.clone(),
+                    src.name.clone(),
+                    src.url.clone(),
+                ))
+                .padding(6)
+                .style(appearance::ghost_button),
+                button(appearance::svg_icon_themed(
+                    appearance::Icon::Trash,
+                    13.0,
+                    appearance::danger_text,
+                ))
+                .on_press(Message::RemoveSource(src.id.clone()))
+                .padding(6)
+                .style(appearance::ghost_button),
+            ]
+            .spacing(appearance::SPACE_XS)
+            .align_y(Alignment::Center);
+
+            rows.push(
+                column![header_line, actions]
+                    .spacing(appearance::SPACE_XS)
+                    .into(),
             );
         }
 
         let list_card = if rows.is_empty() {
-            components::card(
-                text("No sources configured. Add a repository URL above or click 'Restore Official Defaults'.")
-                    .size(appearance::FONT_CAPTION)
-                    .style(|t: &Theme| text::Style {
-                        color: Some(appearance::muted_text(t)),
-                    })
-                    .into(),
-            )
+            components::card(components::empty_state(
+                appearance::Icon::Globe,
+                "No sources configured".to_string(),
+                "Add an HTTPS repository URL or restore the defaults.".to_string(),
+                None,
+            ))
         } else {
             components::card(components::list(rows))
         };
 
         column![
+            components::section("Add Source".to_string(), components::card(add_form.into())),
             components::section(
-                "Add or Manage Dynamic Apps Store Sources".to_string(),
-                components::card(add_form.into()),
-            ),
-            components::section(
-                format!("Configured Sources ({})", configs.len()),
+                format!("Sources ({enabled_count} enabled / {} total)", configs.len()),
                 list_card,
             ),
         ]
@@ -1697,7 +1968,7 @@ impl SettingsScreen {
         )
     }
 
-    fn view_troubleshooting_tab(&self) -> Element<'_, Message> {
+    fn view_troubleshooting_tab(&self, spin_angle: f32) -> Element<'_, Message> {
         let presets: Vec<String> = ktool_core::ANISETTE_V3_SERVERS
             .iter()
             .map(|s| (*s).to_string())
@@ -1710,18 +1981,37 @@ impl SettingsScreen {
         .style(appearance::s_pick_list)
         .width(Fill);
 
-        let test_btn = button(text(if self.anisette_testing {
-            "Testing…"
+        let test_icon: Element<'_, Message> = if self.anisette_testing {
+            appearance::svg_icon_spin(
+                appearance::Icon::Refresh,
+                14.0,
+                spin_angle,
+                appearance::primary_text,
+            )
+            .into()
         } else {
-            "Test"
-        }))
+            appearance::svg_icon(appearance::Icon::Refresh, 14.0).into()
+        };
+        let test_btn = button(
+            row![
+                test_icon,
+                text(if self.anisette_testing {
+                    "Testing…"
+                } else {
+                    "Test"
+                })
+                .size(appearance::FONT_BODY),
+            ]
+            .spacing(appearance::SPACE_XS)
+            .align_y(Alignment::Center),
+        )
         .on_press_maybe((!self.anisette_testing).then_some(Message::TestAnisetteServer))
         .style(appearance::s_button);
 
         let mut anisette_col = column![
             components::field(
-                "Anisette v3 server (Apple ID sign-in)".to_string(),
-                Some("Automatically fails over to other healthy servers if unreachable.".to_string()),
+                "Anisette v3 Server".to_string(),
+                Some("Automatic failover across healthy servers.".to_string()),
                 row![server_picker, test_btn]
                     .spacing(appearance::SPACE_S)
                     .align_y(Alignment::Center)
@@ -1737,7 +2027,7 @@ impl SettingsScreen {
         let reset_row = components::list_row(
             None,
             t!("settings_reset_adi").to_string(),
-            Some(t!("settings_troubleshooting_helper").to_string()),
+            Some("Clears cached Apple device identity.".to_string()),
             Some(
                 button(text(t!("settings_action_reset")))
                     .on_press(Message::ResetAnisetteData)
@@ -1748,14 +2038,27 @@ impl SettingsScreen {
 
         let data_path = crate::defaults::get_data_path().display().to_string();
         let data_row = column![
-            text("Config & Credentials Folder")
+            text("Data Folder")
                 .font(appearance::bold_font())
                 .size(appearance::FONT_BODY),
             row![
-                container(selectable_text::selectable_text(data_path).mono().size(appearance::FONT_CAPTION)).width(Fill),
+                container(
+                    selectable_text::selectable_text(data_path)
+                        .mono()
+                        .size(appearance::FONT_CAPTION),
+                )
+                .width(Fill),
+                button(appearance::svg_icon_themed(
+                    appearance::Icon::Copy,
+                    14.0,
+                    appearance::muted_text,
+                ))
+                .on_press(Message::CopyDataPath)
+                .padding(7)
+                .style(appearance::ghost_button),
                 button(appearance::icon_label(
                     appearance::Icon::Folder,
-                    "Open Folder",
+                    "Open",
                     14.0,
                 ))
                 .on_press(Message::OpenDataFolder)
@@ -1766,6 +2069,23 @@ impl SettingsScreen {
         ]
         .spacing(appearance::SPACE_XS);
 
+        let mut cache_row = components::list_row(
+            None,
+            "Icon Cache".to_string(),
+            Some(super::package::format_size(self.cache_bytes)),
+            Some(
+                button(text("Clear Cache"))
+                    .on_press_maybe((self.cache_bytes > 0).then_some(Message::ClearIconCache))
+                    .style(appearance::s_button)
+                    .into(),
+            ),
+        );
+        if let Some(msg) = &self.cache_status {
+            cache_row = column![cache_row, components::status_note(false, msg.clone())]
+                .spacing(appearance::SPACE_XS)
+                .into();
+        }
+
         column![
             components::section(
                 "Anisette & Identity".to_string(),
@@ -1773,7 +2093,7 @@ impl SettingsScreen {
             ),
             components::section(
                 "Storage".to_string(),
-                components::card(data_row.into()),
+                components::card(components::list(vec![data_row.into(), cache_row])),
             ),
         ]
         .spacing(appearance::SPACE_L)
@@ -1867,13 +2187,23 @@ impl SettingsScreen {
 
         let github_row = components::list_row(
             None,
-            "Open Source Repository".to_string(),
+            "GitHub".to_string(),
             Some(GITHUB_URL.to_string()),
             Some(
-                button(text("GitHub \u{2197}"))
+                row![
+                    button(appearance::icon_label(
+                        appearance::Icon::Star,
+                        "Star",
+                        13.0,
+                    ))
                     .on_press(Message::OpenLink(GITHUB_URL.into()))
-                    .style(appearance::s_button)
-                    .into(),
+                    .style(appearance::s_button),
+                    button(text("Open \u{2197}"))
+                        .on_press(Message::OpenLink(GITHUB_URL.into()))
+                        .style(appearance::s_button),
+                ]
+                .spacing(appearance::SPACE_S)
+                .into(),
             ),
         );
 
@@ -2072,35 +2402,19 @@ fn theme_option_card<'a>(
     .into()
 }
 
-fn shortcut_row<'a>(label: &'static str, combos: &[&'static str]) -> Element<'a, Message> {
+fn shortcut_row<'a>(label: &'static str, combos: Vec<String>) -> Element<'a, Message> {
     let mut keys = row![].spacing(appearance::SPACE_XS).align_y(Alignment::Center);
-    for (i, combo) in combos.iter().enumerate() {
+    for (i, combo) in combos.into_iter().enumerate() {
         if i > 0 {
             keys = keys.push(
-                text("or")
+                text("/")
                     .size(appearance::FONT_CAPTION)
                     .style(|t: &Theme| text::Style {
                         color: Some(appearance::muted_text(t)),
                     }),
             );
         }
-        keys = keys.push(
-            container(
-                text(*combo)
-                    .font(appearance::mono_font())
-                    .size(appearance::FONT_CAPTION),
-            )
-            .padding([3, 8])
-            .style(|t: &Theme| container::Style {
-                background: Some(iced::Background::Color(appearance::raised(t, 0.06))),
-                border: iced::Border {
-                    width: 1.0,
-                    color: appearance::border_color(t),
-                    radius: appearance::RADIUS_S.into(),
-                },
-                ..Default::default()
-            }),
-        );
+        keys = keys.push(components::kbd_badge(combo));
     }
     row![text(label).size(appearance::FONT_BODY).width(Fill), keys]
         .padding(iced::Padding::ZERO.vertical(2.0))

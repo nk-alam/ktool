@@ -1,5 +1,5 @@
-use iced::widget::{button, checkbox, column, container, image, pick_list, row, text, text_input};
-use iced::{Alignment, Center, Element, Fill, Task, Theme};
+use iced::widget::{button, column, container, image, pick_list, row, text, text_input, toggler};
+use iced::{Alignment, Center, Element, Fill, Length, Task, Theme};
 use ktool_utils::{Package, PlistInfoTrait, SignerInstallMode, SignerMode, SignerOptions};
 use rust_i18n::t;
 use std::path::PathBuf;
@@ -71,11 +71,11 @@ struct SigningChoice(SignerMode);
 impl std::fmt::Display for SigningChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let label = match self.0 {
-            SignerMode::Certificate => "Certificate (.p12 + .mobileprovision) — KSign / ESign",
-            SignerMode::AppStoreConnect => "App Store Connect API (.p8) — Official API",
-            SignerMode::Adhoc => "Ad-Hoc (No Certificate) — TrollStore / Jailbreak",
-            SignerMode::None => "No Modify / Direct Install (Pre-signed IPA)",
-            SignerMode::Pem => "Apple ID (Free 7-day / Paid — Optional)",
+            SignerMode::Pem => "Apple ID (Recommended)",
+            SignerMode::Certificate => "Certificate (.p12 — Optional)",
+            SignerMode::AppStoreConnect => "App Store Connect (.p8 — Optional)",
+            SignerMode::Adhoc => "Ad-Hoc (Optional)",
+            SignerMode::None => "Original Signature",
         };
         write!(f, "{label}")
     }
@@ -279,19 +279,28 @@ impl PackageScreen {
             }
             Message::AddTweak => Task::perform(
                 async {
-                    rfd::FileDialog::new()
+                    rfd::AsyncFileDialog::new()
                         .add_filter(t!("options_filter_tweak_files"), &["deb", "dylib"])
                         .set_title(t!("options_select_tweak_files"))
                         .pick_files()
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|h| h.path().to_path_buf())
+                        .collect()
                 },
-                |paths| Message::SelectedPaths(SelectionKind::Tweak, paths.unwrap_or_default()),
+                |paths| Message::SelectedPaths(SelectionKind::Tweak, paths),
             ),
             Message::AddBundle => Task::perform(
                 async {
-                    rfd::FileDialog::new()
+                    rfd::AsyncFileDialog::new()
                         .set_title(t!("options_select_bundle_folders"))
                         .pick_folders()
+                        .await
                         .unwrap_or_default()
+                        .into_iter()
+                        .map(|h| h.path().to_path_buf())
+                        .collect()
                 },
                 |paths| Message::SelectedPaths(SelectionKind::Bundle, paths),
             ),
@@ -340,10 +349,12 @@ impl PackageScreen {
             }
             Message::SetCustomIcon => Task::perform(
                 async {
-                    rfd::FileDialog::new()
+                    rfd::AsyncFileDialog::new()
                         .add_filter(t!("options_filter_image_files"), &["png", "jpg", "jpeg"])
                         .set_title(t!("options_select_app_icon"))
                         .pick_file()
+                        .await
+                        .map(|h| h.path().to_path_buf())
                 },
                 |path| Message::SelectedPaths(SelectionKind::Image, path.into_iter().collect()),
             ),
@@ -355,13 +366,15 @@ impl PackageScreen {
             }
             Message::SetCustomEntitlements => Task::perform(
                 async {
-                    rfd::FileDialog::new()
+                    rfd::AsyncFileDialog::new()
                         .add_filter(
                             t!("options_filter_entitlements"),
                             &["plist", "xml", "entitlements"],
                         )
                         .set_title(t!("options_select_entitlements_file"))
                         .pick_file()
+                        .await
+                        .map(|h| h.path().to_path_buf())
                 },
                 |path| {
                     Message::SelectedPaths(SelectionKind::Entitlements, path.into_iter().collect())
@@ -391,6 +404,7 @@ impl PackageScreen {
         device_name: Option<String>,
         has_several_devices: bool,
         account_store: Option<&'a ktool_store::AccountStore>,
+        layout: appearance::LayoutMode,
     ) -> Element<'a, Message> {
         let Some(pkg) = &self.selected_package else {
             return self.view_no_package();
@@ -404,106 +418,85 @@ impl PackageScreen {
         let id = self.options.custom_identifier.as_ref().unwrap_or(&pkg_id);
         let ver = self.options.custom_version.as_ref().unwrap_or(&pkg_ver);
 
-        let subtitle = if ver.is_empty() && id.is_empty() {
-            None
-        } else {
-            Some(format!("{ver} · {id}"))
-        };
+        let mut body = column![self.view_summary_card(pkg, name, ver, id)].spacing(appearance::SPACE_L);
+        if let Some(saved) = self.view_saved_options() {
+            body = body.push(saved);
+        }
+        body = body
+            .push(self.view_signing_section(account_store, layout))
+            .push(self.view_general_section(pkg, layout))
+            .push(self.view_features_section(layout))
+            .push(self.view_advanced_section());
 
-        let body = column![
-            self.view_summary_card(pkg, name, ver, id),
-            self.view_saved_options(),
-            self.view_signing_section(account_store),
-            self.view_general_section(pkg),
-            self.view_icon_section(name),
-            self.view_features_section(),
-            self.view_advanced_section(),
-        ]
-        .spacing(appearance::SPACE_L)
-        .width(Fill)
-        .into();
-
-        // The page scrolls; the footer with the back / install buttons stays
-        // pinned below it.
+        // The page scrolls; the footer with back / install buttons stays pinned below it.
         column![
-            components::page(name.clone(), subtitle, Vec::new(), body),
+            components::page(
+                name.clone(),
+                None,
+                Vec::new(),
+                body.width(Fill).into(),
+            ),
+            components::divider(),
             self.view_footer(has_device, device_name, has_several_devices, account_store),
         ]
-        .spacing(appearance::SPACE_XS)
+        .spacing(0)
         .into()
     }
 
     fn view_signing_section<'a>(
         &'a self,
         account_store: Option<&'a ktool_store::AccountStore>,
+        layout: appearance::LayoutMode,
     ) -> Element<'a, Message> {
-        let install_helper = match self.options.install_mode {
-            SignerInstallMode::Install => t!("options_helper_mode_install"),
-            SignerInstallMode::Export => t!("options_helper_mode_export"),
-        }
-        .to_string();
         let install_field = components::field(
             t!("options_mode").to_string(),
-            Some(install_helper),
-            container(
-                pick_list(
-                    &[
-                        InstallChoice(SignerInstallMode::Install),
-                        InstallChoice(SignerInstallMode::Export),
-                    ][..],
-                    Some(InstallChoice(self.options.install_mode)),
-                    |choice| Message::UpdateInstallMode(choice.0),
-                )
-                .style(appearance::s_pick_list)
-                .placeholder(t!("options_mode_desc")),
+            None,
+            pick_list(
+                &[
+                    InstallChoice(SignerInstallMode::Install),
+                    InstallChoice(SignerInstallMode::Export),
+                ][..],
+                Some(InstallChoice(self.options.install_mode)),
+                |choice| Message::UpdateInstallMode(choice.0),
             )
+            .style(appearance::s_pick_list)
+            .placeholder(t!("options_mode_desc"))
             .width(Fill)
             .into(),
         );
 
-        let signing_helper = match self.options.mode {
-            SignerMode::Certificate => {
-                "Offline KSign / ESign / Feather style — Development, Ad-Hoc, Enterprise, or third-party signing certificate. No Apple ID login required."
-                    .to_string()
-            }
-            SignerMode::AppStoreConnect => {
-                "Official Apple REST API — auto-registers your device, creates certificates & profiles. No password, 2FA, or Anisette."
-                    .to_string()
-            }
-            SignerMode::Adhoc => {
-                "Sign ad-hoc without a certificate or Apple ID (for TrollStore, CoreTrust, jailbroken devices, or AppSync Unified)."
-                    .to_string()
-            }
-            SignerMode::None => {
-                "Install the IPA as-is without modifying or re-signing (for already-signed IPAs)."
-                    .to_string()
-            }
-            SignerMode::Pem => {
-                "Optional classic sideloading using an Apple ID (free 7-day or paid developer account)."
-                    .to_string()
-            }
-        };
         let signing_field = components::field(
-            "Signing Method (Apple ID Optional)".to_string(),
-            Some(signing_helper),
-            container(
-                pick_list(
-                    &[
-                        SigningChoice(SignerMode::Certificate),
-                        SigningChoice(SignerMode::AppStoreConnect),
-                        SigningChoice(SignerMode::Adhoc),
-                        SigningChoice(SignerMode::None),
-                        SigningChoice(SignerMode::Pem),
-                    ][..],
-                    Some(SigningChoice(self.options.mode)),
-                    |choice| Message::UpdateSignerMode(choice.0),
-                )
-                .style(appearance::s_pick_list)
-                .placeholder(t!("options_signing_desc")),
+            "Method".to_string(),
+            None,
+            pick_list(
+                &[
+                    SigningChoice(SignerMode::Pem),
+                    SigningChoice(SignerMode::Certificate),
+                    SigningChoice(SignerMode::AppStoreConnect),
+                    SigningChoice(SignerMode::Adhoc),
+                    SigningChoice(SignerMode::None),
+                ][..],
+                Some(SigningChoice(self.options.mode)),
+                |choice| Message::UpdateSignerMode(choice.0),
             )
+            .style(appearance::s_pick_list)
+            .placeholder(t!("options_signing_desc"))
             .width(Fill)
             .into(),
         );
+
+        let pickers: Element<'a, Message> = if matches!(layout, appearance::LayoutMode::Compact) {
+            column![install_field, signing_field]
+                .spacing(appearance::SPACE_M)
+                .into()
+        } else {
+            row![
+                container(install_field).width(Length::FillPortion(2)),
+                container(signing_field).width(Length::FillPortion(3)),
+            ]
+            .spacing(appearance::SPACE_M)
+            .into()
+        };
 
         let credential_row: Element<'a, Message> = match self.options.mode {
             SignerMode::Certificate => {
@@ -512,16 +505,16 @@ impl PackageScreen {
                     .unwrap_or(&[]);
                 if certs.is_empty() {
                     row![
-                        text("No .p12 certificate imported yet.")
+                        text("No .p12 certificate configured.")
                             .size(appearance::FONT_CAPTION)
                             .width(Fill)
                             .style(|t: &Theme| text::Style {
-                                color: Some(t.palette().danger),
+                                color: Some(appearance::danger_text(t)),
                             }),
-                        button(text("Import in Settings"))
+                        button(text("Import"))
                             .on_press(Message::OpenSettings)
                             .style(appearance::s_button),
-                        button(text("Connect via Browser \u{2197}"))
+                        button(text("Browser \u{2197}"))
                             .on_press(Message::StartBrowserAuth)
                             .style(appearance::p_button),
                     ]
@@ -533,25 +526,15 @@ impl PackageScreen {
                         .iter()
                         .map(|c| {
                             let scope = if c.allows_all_devices {
-                                "All devices".to_string()
+                                "Enterprise"
                             } else if c.is_wildcard {
-                                format!("Wildcard · {} dev", c.device_count)
+                                "Wildcard"
                             } else {
-                                format!(
-                                    "{} · {} dev",
-                                    c.app_id.as_deref().unwrap_or("App"),
-                                    c.device_count
-                                )
+                                "Explicit"
                             };
                             CredChoice {
                                 id: c.id.clone(),
-                                label: format!(
-                                    "{} · {} · Exp {} · {}",
-                                    c.label,
-                                    c.team_id.as_deref().unwrap_or("—"),
-                                    c.expires_at,
-                                    scope
-                                ),
+                                label: format!("{} · {} · Exp {}", c.label, scope, c.expires_at),
                             }
                         })
                         .collect();
@@ -572,12 +555,27 @@ impl PackageScreen {
                     .align_y(Alignment::Center);
 
                     if let Some(prof) = selected_profile
+                        && prof.is_revoked()
+                    {
+                        column![
+                            picker_row,
+                            components::copyable_error(
+                                format!(
+                                    "This certificate is revoked by Apple ({}). iOS will reject installs with 0xe8008018.",
+                                    prof.revocation_detail.as_deref().unwrap_or("revoked")
+                                ),
+                                appearance::FONT_CAPTION,
+                            ),
+                        ]
+                        .spacing(appearance::SPACE_XS)
+                        .into()
+                    } else if let Some(prof) = selected_profile
                         && !prof.is_wildcard
                     {
                         column![
                             picker_row,
                             text(format!(
-                                "Explicit profile ({}) — bundle ID will auto-match; enable 'Remove extensions' below if the app includes widgets/plugins.",
+                                "Explicit profile ({}) — bundle ID will be matched and uncovered extensions removed automatically.",
                                 prof.app_id.as_deref().unwrap_or("single app")
                             ))
                             .size(appearance::FONT_CAPTION)
@@ -596,16 +594,16 @@ impl PackageScreen {
                 let keys = account_store.map(|s| s.asc_keys()).unwrap_or(&[]);
                 if keys.is_empty() {
                     row![
-                        text("No App Store Connect .p8 API key saved yet.")
+                        text("No App Store Connect .p8 key configured.")
                             .size(appearance::FONT_CAPTION)
                             .width(Fill)
                             .style(|t: &Theme| text::Style {
-                                color: Some(t.palette().danger),
+                                color: Some(appearance::danger_text(t)),
                             }),
-                        button(text("Add in Settings"))
+                        button(text("Add Key"))
                             .on_press(Message::OpenSettings)
                             .style(appearance::s_button),
-                        button(text("Connect via Browser \u{2197}"))
+                        button(text("Browser \u{2197}"))
                             .on_press(Message::StartBrowserAuth)
                             .style(appearance::p_button),
                     ]
@@ -617,7 +615,7 @@ impl PackageScreen {
                         .iter()
                         .map(|k| CredChoice {
                             id: k.id.clone(),
-                            label: format!("{} (Key {})", k.label, k.key_id),
+                            label: format!("{} ({})", k.label, k.key_id),
                         })
                         .collect();
                     let selected = account_store
@@ -640,7 +638,12 @@ impl PackageScreen {
                 let acct = account_store.and_then(|s| s.selected_account());
                 if let Some(a) = acct {
                     row![
-                        text(format!("Signed in as {}", a.email()))
+                        appearance::svg_icon_themed(
+                            appearance::Icon::CheckCircle,
+                            14.0,
+                            |t: &Theme| t.palette().success,
+                        ),
+                        text(a.email().clone())
                             .size(appearance::FONT_CAPTION)
                             .width(Fill)
                             .style(|t: &Theme| text::Style {
@@ -655,17 +658,22 @@ impl PackageScreen {
                     .into()
                 } else {
                     row![
-                        text("No Apple ID signed in (only needed for Apple ID mode).")
+                        appearance::svg_icon_themed(
+                            appearance::Icon::User,
+                            14.0,
+                            appearance::primary_text,
+                        ),
+                        text("Sign in with your Apple ID to sign and install apps.")
                             .size(appearance::FONT_CAPTION)
                             .width(Fill)
                             .style(|t: &Theme| text::Style {
                                 color: Some(appearance::muted_text(t)),
                             }),
-                        button(text("Sign in"))
-                            .on_press(Message::OpenAppleLogin)
-                            .style(appearance::s_button),
                         button(text("Browser \u{2197}"))
                             .on_press(Message::StartBrowserAuth)
+                            .style(appearance::s_button),
+                        button(text("Sign in"))
+                            .on_press(Message::OpenAppleLogin)
                             .style(appearance::p_button),
                     ]
                     .spacing(appearance::SPACE_S)
@@ -673,20 +681,20 @@ impl PackageScreen {
                     .into()
                 }
             }
-            SignerMode::Adhoc | SignerMode::None => text(
-                "Ready — no Apple ID, password, 2FA, or certificate required.",
-            )
-            .size(appearance::FONT_CAPTION)
-            .style(|t: &Theme| text::Style {
-                color: Some(t.palette().success),
-            })
-            .into(),
+            SignerMode::Adhoc => components::status_pill(
+                components::StatusKind::Ok,
+                "No certificate required · TrollStore / Jailbreak".to_string(),
+            ),
+            SignerMode::None => components::status_pill(
+                components::StatusKind::Ok,
+                "Pre-signed IPA · Installed unmodified".to_string(),
+            ),
         };
 
         components::section(
             "Signing".to_string(),
             components::card(
-                column![install_field, signing_field, credential_row]
+                column![pickers, credential_row]
                     .spacing(appearance::SPACE_M)
                     .width(Fill)
                     .into(),
@@ -709,8 +717,7 @@ impl PackageScreen {
         .into()
     }
 
-    /// Read-only summary of the picked app: icon, name, version, bundle ID and
-    /// file size. The editable overrides live in the General section below.
+    /// Compact summary header with app icon, metadata, and inline icon override actions.
     fn view_summary_card(
         &self,
         pkg: &Package,
@@ -718,7 +725,7 @@ impl PackageScreen {
         version: &str,
         bundle_id: &str,
     ) -> Element<'_, Message> {
-        const ICON_SIZE: f32 = 64.0;
+        const ICON_SIZE: f32 = 60.0;
 
         let handle = self
             .custom_icon_handle
@@ -730,22 +737,21 @@ impl PackageScreen {
                 .width(ICON_SIZE)
                 .height(ICON_SIZE)
                 .into(),
-            None => container(
-                text(t!("options_no_icon"))
-                    .size(appearance::FONT_CAPTION)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(appearance::muted_text(theme)),
-                    }),
-            )
+            None => container(appearance::svg_icon_themed(
+                appearance::Icon::Package,
+                26.0,
+                appearance::muted_text,
+            ))
             .width(ICON_SIZE)
             .height(ICON_SIZE)
             .align_x(Center)
             .align_y(Alignment::Center)
             .style(|theme: &Theme| container::Style {
+                background: Some(iced::Background::Color(appearance::raised(theme, 0.04))),
                 border: iced::Border {
                     width: 1.0,
                     color: appearance::border_color(theme),
-                    radius: appearance::RADIUS_M.into(),
+                    radius: 14.0.into(),
                 },
                 ..Default::default()
             })
@@ -756,33 +762,58 @@ impl PackageScreen {
             .ok()
             .map(|metadata| format_size(metadata.len()));
 
-        let mut info = column![
+        let mut meta_pills = row![].spacing(appearance::SPACE_XS);
+        if !version.is_empty() {
+            meta_pills = meta_pills.push(components::status_pill(
+                components::StatusKind::Info,
+                format!("v{version}"),
+            ));
+        }
+        if let Some(size) = size {
+            meta_pills = meta_pills.push(components::status_pill(
+                components::StatusKind::Neutral,
+                size,
+            ));
+        }
+
+        let info = column![
             text(name.to_string())
                 .font(appearance::bold_font())
                 .size(appearance::FONT_SUBHEAD),
-            text(version.to_string()).size(appearance::FONT_BODY),
             text(bundle_id.to_string())
                 .font(appearance::mono_font())
                 .size(appearance::FONT_CAPTION)
                 .style(|theme: &Theme| text::Style {
                     color: Some(appearance::muted_text(theme)),
                 }),
+            meta_pills,
         ]
-        .spacing(appearance::SPACE_XS);
+        .spacing(4)
+        .width(Fill);
 
-        if let Some(size) = size {
-            info = info.push(
-                text(t!("install_size", size = size).to_string())
-                    .size(appearance::FONT_CAPTION)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(appearance::muted_text(theme)),
-                    }),
+        let mut icon_actions = row![
+            button(appearance::icon_label(
+                appearance::Icon::Edit,
+                "Icon",
+                13.0,
+            ))
+            .on_press(Message::SetCustomIcon)
+            .style(appearance::s_button),
+        ]
+        .spacing(appearance::SPACE_XS)
+        .align_y(Alignment::Center);
+
+        if self.custom_icon_path.is_some() {
+            icon_actions = icon_actions.push(
+                button(text("Reset").size(appearance::FONT_CAPTION))
+                    .on_press(Message::ClearCustomIcon)
+                    .style(appearance::ghost_button),
             );
         }
 
         components::card(
-            row![icon, info]
-                .spacing(appearance::SPACE_L)
+            row![icon, info, icon_actions]
+                .spacing(appearance::SPACE_M)
                 .align_y(Alignment::Center)
                 .into(),
         )
@@ -822,8 +853,12 @@ impl PackageScreen {
         )))
     }
 
-    /// Editable app identity: name, bundle ID and version, with validation.
-    fn view_general_section(&self, pkg: &Package) -> Element<'_, Message> {
+    /// Editable app identity in a compact responsive grid.
+    fn view_general_section(
+        &self,
+        pkg: &Package,
+        layout: appearance::LayoutMode,
+    ) -> Element<'_, Message> {
         let pkg_name = pkg.get_name().unwrap_or_default();
         let pkg_id = pkg.get_bundle_identifier().unwrap_or_default();
         let pkg_ver = pkg.get_version().unwrap_or_default();
@@ -835,30 +870,25 @@ impl PackageScreen {
         let name_field = components::field(
             t!("options_name").to_string(),
             None,
-            text_input("example", name_value)
+            text_input("App name", name_value)
                 .on_input(Message::UpdateCustomName)
                 .style(appearance::s_text_input)
                 .padding(appearance::SPACE_S)
+                .width(Fill)
                 .into(),
         );
 
-        let bundle_id_field = components::field(
+        let bundle_id_input = components::field(
             t!("options_identifier").to_string(),
-            Some(t!("options_helper_bundle_id").to_string()),
+            None,
             text_input("com.example.app", id_value)
                 .on_input(Message::UpdateCustomIdentifier)
                 .font(appearance::mono_font())
                 .style(appearance::s_text_input)
                 .padding(appearance::SPACE_S)
+                .width(Fill)
                 .into(),
         );
-
-        let bundle_id_field = match validate_bundle_id(id_value) {
-            Ok(()) => bundle_id_field,
-            Err(err) => column![bundle_id_field, error_text(bundle_id_error_message(err)),]
-                .spacing(appearance::SPACE_XS)
-                .into(),
-        };
 
         let version_field = components::field(
             t!("options_version").to_string(),
@@ -868,189 +898,154 @@ impl PackageScreen {
                 .font(appearance::mono_font())
                 .style(appearance::s_text_input)
                 .padding(appearance::SPACE_S)
+                .width(Fill)
                 .into(),
         );
 
-        components::section(
-            t!("install_general").to_string(),
-            components::card(
-                column![name_field, bundle_id_field, version_field]
-                    .spacing(appearance::SPACE_M)
-                    .width(Fill)
-                    .into(),
-            ),
-        )
-    }
-
-    /// Custom icon picker as a card row: preview, app name, chosen file and
-    /// the change / reset actions.
-    fn view_icon_section(&self, name: &str) -> Element<'_, Message> {
-        const ICON_SIZE: f32 = 48.0;
-
-        let handle = self
-            .custom_icon_handle
-            .as_ref()
-            .or(self.package_icon_handle.as_ref());
-
-        let preview: Element<'_, Message> = match handle {
-            Some(handle) => container(image(handle.clone()).width(ICON_SIZE).height(ICON_SIZE))
-                .width(ICON_SIZE)
-                .height(ICON_SIZE)
-                .into(),
-            None => container(
-                text(t!("options_no_icon"))
-                    .size(appearance::FONT_CAPTION)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(appearance::muted_text(theme)),
-                    }),
-            )
-            .width(ICON_SIZE)
-            .height(ICON_SIZE)
-            .align_x(Center)
-            .align_y(Alignment::Center)
-            .into(),
+        let fields: Element<'_, Message> = if matches!(layout, appearance::LayoutMode::Compact) {
+            column![name_field, bundle_id_input, version_field]
+                .spacing(appearance::SPACE_M)
+                .into()
+        } else {
+            row![
+                container(name_field).width(Length::FillPortion(2)),
+                container(bundle_id_input).width(Length::FillPortion(3)),
+                container(version_field).width(Length::FillPortion(1)),
+            ]
+            .spacing(appearance::SPACE_M)
+            .into()
         };
 
-        let subtitle = self
-            .custom_icon_path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .and_then(|n| n.to_str())
-            .map(str::to_string);
-
-        let mut actions = row![
-            button(text(t!("options_change_icon")))
-                .on_press(Message::SetCustomIcon)
-                .style(appearance::s_button),
-        ]
-        .spacing(appearance::SPACE_S)
-        .align_y(Alignment::Center);
-
-        if self.custom_icon_path.is_some() {
-            actions = actions.push(
-                button(text(t!("options_reset_icon")))
-                    .on_press(Message::ClearCustomIcon)
-                    .style(appearance::s_button),
-            );
+        let mut content = column![fields].spacing(appearance::SPACE_XS).width(Fill);
+        if let Err(err) = validate_bundle_id(id_value) {
+            content = content.push(error_text(bundle_id_error_message(err)));
         }
 
-        components::section(
-            t!("install_app_icon").to_string(),
-            components::card(components::list_row(
-                Some(preview),
-                name.to_string(),
-                subtitle,
-                Some(actions.into()),
-            )),
-        )
+        components::section("Identity".to_string(), components::card(content.into()))
     }
 
-    fn view_features_section(&self) -> Element<'_, Message> {
-        components::section(
-            t!("options_section_features").to_string(),
-            components::card(
-                column![
-                    feature_toggle(
-                        self.options.features.support_minimum_os_version,
-                        t!("options_support_versions"),
-                        t!("options_helper_support_versions"),
-                        Message::ToggleMinimumOsVersion,
-                    ),
-                    feature_toggle(
-                        self.options.features.support_file_sharing,
-                        t!("options_file_sharing"),
-                        t!("options_helper_file_sharing"),
-                        Message::ToggleFileSharing,
-                    ),
-                    feature_toggle(
-                        self.options.features.support_ipad_fullscreen,
-                        t!("options_ipad_fullscreen"),
-                        t!("options_helper_ipad_fullscreen"),
-                        Message::ToggleIpadFullscreen,
-                    ),
-                    feature_toggle(
-                        self.options.features.support_game_mode,
-                        t!("options_game_mode"),
-                        t!("options_helper_game_mode"),
-                        Message::ToggleGameMode,
-                    ),
-                    feature_toggle(
-                        self.options.features.support_pro_motion,
-                        t!("options_pro_motion"),
-                        t!("options_helper_pro_motion"),
-                        Message::ToggleProMotion,
-                    ),
-                    feature_toggle(
-                        self.options.features.support_liquid_glass,
-                        t!("options_liquid_glass"),
-                        t!("options_helper_liquid_glass"),
-                        Message::ToggleLiquidGlass,
-                    ),
-                    feature_toggle(
-                        self.options.features.remove_url_schemes,
-                        t!("options_remove_url_schemes"),
-                        t!("options_helper_remove_url_schemes"),
-                        Message::ToggleRemoveUrlSchemes,
-                    ),
-                    feature_toggle(
-                        self.options.features.remove_extensions,
-                        t!("options_remove_extensions"),
-                        t!("options_helper_remove_extensions"),
-                        Message::ToggleRemoveExtensions,
-                    ),
-                    feature_toggle(
-                        self.options.refresh,
-                        t!("options_auto_refresh"),
-                        t!("options_helper_auto_refresh"),
-                        Message::ToggleRefresh,
-                    ),
-                ]
-                .spacing(appearance::SPACE_M)
-                .width(Fill)
-                .into(),
+    fn view_features_section(&self, layout: appearance::LayoutMode) -> Element<'_, Message> {
+        let items = vec![
+            feature_toggle(
+                self.options.features.support_minimum_os_version,
+                "Lower min iOS",
+                "Allow install on older iOS versions.",
+                Message::ToggleMinimumOsVersion,
             ),
-        )
+            feature_toggle(
+                self.options.features.support_file_sharing,
+                "File Sharing",
+                "Expose documents in the Files app.",
+                Message::ToggleFileSharing,
+            ),
+            feature_toggle(
+                self.options.features.support_ipad_fullscreen,
+                "iPad Fullscreen",
+                "Force full-screen layout on iPad.",
+                Message::ToggleIpadFullscreen,
+            ),
+            feature_toggle(
+                self.options.features.support_game_mode,
+                "Game Mode",
+                "Prioritize gaming performance on iOS.",
+                Message::ToggleGameMode,
+            ),
+            feature_toggle(
+                self.options.features.support_pro_motion,
+                "ProMotion (120 Hz)",
+                "Enable up to 120 Hz refresh rate.",
+                Message::ToggleProMotion,
+            ),
+            feature_toggle(
+                self.options.features.support_liquid_glass,
+                "Liquid Glass",
+                "Opt into the iOS 26 appearance.",
+                Message::ToggleLiquidGlass,
+            ),
+            feature_toggle(
+                self.options.features.remove_url_schemes,
+                "Strip URL Schemes",
+                "Stop deep links from opening this app.",
+                Message::ToggleRemoveUrlSchemes,
+            ),
+            feature_toggle(
+                self.options.features.remove_extensions,
+                "Strip Extensions",
+                "Drop widgets, share sheets & keyboards.",
+                Message::ToggleRemoveExtensions,
+            ),
+            feature_toggle(
+                self.options.refresh,
+                "Auto-Refresh",
+                "Re-sign before 7-day expiry (Apple ID mode).",
+                Message::ToggleRefresh,
+            ),
+        ];
+
+        let grid: Element<'_, Message> = if matches!(layout, appearance::LayoutMode::Compact) {
+            column(items).spacing(appearance::SPACE_M).into()
+        } else {
+            let mut rows = column![].spacing(appearance::SPACE_M);
+            let mut iter = items.into_iter();
+            loop {
+                let first = iter.next();
+                let second = iter.next();
+                match (first, second) {
+                    (Some(a), Some(b)) => {
+                        rows = rows.push(
+                            row![container(a).width(Fill), container(b).width(Fill)]
+                                .spacing(appearance::SPACE_XL),
+                        );
+                    }
+                    (Some(a), None) => {
+                        rows = rows.push(
+                            row![container(a).width(Fill), container(text("")).width(Fill)]
+                                .spacing(appearance::SPACE_XL),
+                        );
+                    }
+                    _ => break,
+                }
+            }
+            rows.into()
+        };
+
+        components::section("Options".to_string(), components::card(grid))
     }
 
     fn view_advanced_section(&self) -> Element<'_, Message> {
-        let arrow = if self.show_advanced { "▾" } else { "▸" };
-        let header = button(text(format!("{arrow} {}", t!("options_section_advanced"))))
-            .on_press(Message::ToggleAdvanced)
-            .style(appearance::s_button)
-            .width(Fill);
-
-        let mut section = column![header].spacing(appearance::SPACE_M).width(Fill);
-        if self.show_advanced {
-            section = section.push(self.view_advanced_content());
-        }
-        section.into()
+        components::card(components::collapsible(
+            self.show_advanced,
+            t!("options_section_advanced").to_string(),
+            Some("Entitlements, tweaks & bundle overrides".to_string()),
+            Message::ToggleAdvanced,
+            self.view_advanced_content(),
+        ))
     }
 
     fn view_advanced_content(&self) -> Element<'_, Message> {
         column![
-            components::card(
-                column![
-                    feature_toggle(
-                        self.options.embedding.single_profile,
-                        t!("options_register_main_bundle"),
-                        t!("options_helper_register_main"),
-                        Message::ToggleSingleProfile,
-                    ),
-                    feature_toggle(
-                        self.options.features.support_ellekit,
-                        t!("options_ellekit"),
-                        t!("options_helper_ellekit"),
-                        Message::ToggleElleKit,
-                    ),
-                ]
-                .spacing(appearance::SPACE_M)
-                .width(Fill)
-                .into(),
-            ),
+            column![
+                feature_toggle(
+                    self.options.embedding.single_profile,
+                    "Main App Only",
+                    "Skip app extensions. Required for custom entitlements.",
+                    Message::ToggleSingleProfile,
+                ),
+                feature_toggle(
+                    self.options.features.support_ellekit,
+                    "ElleKit Replacement",
+                    "Replace Substrate when injecting tweaks.",
+                    Message::ToggleElleKit,
+                ),
+            ]
+            .spacing(appearance::SPACE_M)
+            .width(Fill),
+            components::divider(),
             self.view_entitlements_section(),
+            components::divider(),
             self.view_tweaks_section(),
         ]
-        .spacing(appearance::SPACE_L)
+        .spacing(appearance::SPACE_M)
         .width(Fill)
         .into()
     }
@@ -1093,16 +1088,16 @@ impl PackageScreen {
         let reason: Option<String> = if button_enabled {
             None
         } else if missing_cert {
-            Some("Import a .p12 + .mobileprovision certificate first (or switch signing method).".to_string())
+            Some("No .p12 certificate configured.".to_string())
         } else if missing_asc {
-            Some("Add an App Store Connect .p8 API key first (or switch signing method).".to_string())
+            Some("No App Store Connect .p8 key configured.".to_string())
         } else if matches!(self.options.install_mode, SignerInstallMode::Install)
             && !has_device
             && !self.in_queue
         {
-            Some(t!("options_reason_no_device").to_string())
+            Some("Connect a device or switch to Export.".to_string())
         } else if !bundle_id_valid {
-            Some(t!("options_reason_bundle_id").to_string())
+            Some("Invalid Bundle ID.".to_string())
         } else {
             None
         };
@@ -1117,17 +1112,25 @@ impl PackageScreen {
                 .style(appearance::s_button)
         });
 
-        let buttons = row![
-            // Spacer pushes the buttons to the right edge.
-            container(text("")).width(Fill),
-            button(appearance::icon_label(
-                appearance::Icon::ChevronLeft,
-                t!("back").to_string(),
-                15.0,
-            ))
-            .on_press(Message::Back)
-            .style(appearance::s_button),
-            several,
+        let mut footer_row = row![].spacing(appearance::SPACE_M).align_y(Alignment::Center);
+        if let Some(reason) = reason {
+            footer_row = footer_row.push(muted_text(reason));
+        }
+        footer_row = footer_row
+            .push(container(text("")).width(Fill))
+            .push(
+                button(appearance::icon_label(
+                    appearance::Icon::ChevronLeft,
+                    t!("back").to_string(),
+                    15.0,
+                ))
+                .on_press(Message::Back)
+                .style(appearance::s_button),
+            );
+        if let Some(several) = several {
+            footer_row = footer_row.push(several);
+        }
+        footer_row = footer_row.push(
             button(appearance::icon_label_light(
                 appearance::Icon::Download,
                 button_label,
@@ -1135,49 +1138,36 @@ impl PackageScreen {
             ))
             .on_press_maybe(button_enabled.then_some(Message::RequestInstallation))
             .style(appearance::p_button),
-        ]
-        .spacing(appearance::SPACE_M)
-        .align_y(Alignment::Center);
+        );
 
-        let mut footer = column![].spacing(appearance::SPACE_XS).width(Fill);
-        if let Some(reason) = reason {
-            let reason_line: Element<'_, Message> = container(muted_text(reason))
-                .width(Fill)
-                .align_x(iced::alignment::Horizontal::Right)
-                .into();
-            footer = footer.push(reason_line);
-        }
-        footer = footer.push(buttons);
-
-        // Mirrors page()'s centering and padding so the footer lines up with
-        // the scrollable content above it.
         container(
-            container(footer)
+            container(footer_row)
                 .width(Fill)
                 .max_width(appearance::CONTENT_MAX_WIDTH)
                 .padding(iced::Padding {
-                    top: appearance::SPACE_S,
-                    bottom: appearance::SPACE_L,
+                    top: appearance::SPACE_M,
+                    bottom: appearance::SPACE_M,
                     right: appearance::SCROLLBAR_GUTTER,
                     left: appearance::SPACE_XL,
                 }),
         )
         .width(Fill)
         .center_x(Fill)
+        .style(|theme: &Theme| container::Style {
+            background: Some(iced::Background::Color(appearance::surface_sidebar(theme).scale_alpha(0.35))),
+            ..Default::default()
+        })
         .into()
     }
 
     fn view_entitlements_section(&self) -> Element<'_, Message> {
-        let content = if !self.options.embedding.single_profile {
-            components::card(
-                text(t!("options_entitlements_requires_main_only"))
-                    .size(appearance::FONT_CAPTION)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(appearance::muted_text(theme)),
-                    })
-                    .width(Fill)
-                    .into(),
-            )
+        let content: Element<'_, Message> = if !self.options.embedding.single_profile {
+            text("Enable Main App Only to use custom entitlements.")
+                .size(appearance::FONT_CAPTION)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(appearance::muted_text(theme)),
+                })
+                .into()
         } else {
             let ent_name = self
                 .options
@@ -1189,7 +1179,7 @@ impl PackageScreen {
 
             let title = ent_name
                 .clone()
-                .unwrap_or_else(|| t!("options_no_entitlements").to_string());
+                .unwrap_or_else(|| "None".to_string());
 
             let mut actions = row![
                 button(text(t!("options_choose")))
@@ -1207,15 +1197,17 @@ impl PackageScreen {
                 );
             }
 
-            components::card(components::list_row(
-                None,
-                title,
-                None,
-                Some(actions.into()),
-            ))
+            components::list_row(None, title, None, Some(actions.into()))
         };
 
-        components::section(t!("options_entitlements").to_string(), content)
+        column![
+            text(t!("options_entitlements"))
+                .font(appearance::bold_font())
+                .size(appearance::FONT_CAPTION),
+            content,
+        ]
+        .spacing(appearance::SPACE_XS)
+        .into()
     }
 
     fn view_tweaks_section(&self) -> Element<'_, Message> {
@@ -1227,35 +1219,45 @@ impl PackageScreen {
                     tweak
                         .file_name()
                         .and_then(|n| n.to_str())
-                        .unwrap_or("???")
+                        .unwrap_or("Unknown")
                         .to_string(),
                     None,
                     Some(
-                        button(appearance::svg_icon(appearance::Icon::Minus, 14.0))
-                            .on_press(Message::RemoveTweak(i))
-                            .style(appearance::s_button)
-                            .padding(6)
-                            .into(),
+                        button(appearance::svg_icon_themed(
+                            appearance::Icon::Trash,
+                            14.0,
+                            appearance::danger_text,
+                        ))
+                        .on_press(Message::RemoveTweak(i))
+                        .style(appearance::ghost_button)
+                        .padding(6)
+                        .into(),
                     ),
                 ));
             }
         }
 
-        let mut card_content = column![].spacing(appearance::SPACE_M).width(Fill);
+        let mut content = column![
+            text(t!("options_tweaks"))
+                .font(appearance::bold_font())
+                .size(appearance::FONT_CAPTION),
+        ]
+        .spacing(appearance::SPACE_S)
+        .width(Fill);
+
         if rows.is_empty() {
-            let empty_note: Element<'_, Message> = text(t!("options_no_tweaks"))
-                .size(appearance::FONT_CAPTION)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(appearance::muted_text(theme)),
-                })
-                .width(Fill)
-                .into();
-            card_content = card_content.push(empty_note);
+            content = content.push(
+                text("No tweaks added (.deb, .dylib, .framework, .bundle, .appex)")
+                    .size(appearance::FONT_CAPTION)
+                    .style(|theme: &Theme| text::Style {
+                        color: Some(appearance::muted_text(theme)),
+                    }),
+            );
         } else {
-            card_content = card_content.push(components::list(rows));
+            content = content.push(components::list(rows));
         }
 
-        card_content = card_content.push(
+        content = content.push(
             row![
                 button(appearance::icon_label(
                     appearance::Icon::Plus,
@@ -1275,10 +1277,7 @@ impl PackageScreen {
             .spacing(appearance::SPACE_S),
         );
 
-        components::section(
-            t!("options_tweaks").to_string(),
-            components::card(card_content.into()),
-        )
+        content.into()
     }
 }
 
@@ -1305,28 +1304,34 @@ fn muted_text<'a, M: 'a>(content: impl Into<String>) -> Element<'a, M> {
         .into()
 }
 
-/// Error text in the palette danger color.
+/// Error text in WCAG-safe danger color.
 fn error_text<'a, M: 'a>(content: impl Into<String>) -> Element<'a, M> {
     text(content.into())
         .size(appearance::THEME_FONT_SIZE_SMALL)
         .style(|theme: &Theme| text::Style {
-            color: Some(theme.palette().danger),
+            color: Some(appearance::danger_text(theme)),
         })
         .into()
 }
 
-/// A feature checkbox with its helper text underneath.
+/// Compact modern toggle switch row with optional info tooltip (replaces verbose prose stacks).
 fn feature_toggle<'a>(
     checked: bool,
     label: impl Into<String>,
-    helper: impl Into<String>,
+    tip: impl Into<String>,
     on_toggle: fn(bool) -> Message,
 ) -> Element<'a, Message> {
-    column![
-        checkbox(checked).label(label.into()).on_toggle(on_toggle),
-        muted_text(helper),
+    row![
+        text(label.into()).size(appearance::FONT_BODY),
+        components::help(tip.into()),
+        container(text("")).width(Fill),
+        toggler(checked)
+            .on_toggle(on_toggle)
+            .size(19.0)
+            .style(appearance::s_toggler),
     ]
-    .spacing(2)
+    .spacing(appearance::SPACE_XS + 2.0)
+    .align_y(Alignment::Center)
     .into()
 }
 

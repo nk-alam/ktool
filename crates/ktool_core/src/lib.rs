@@ -15,8 +15,8 @@ pub async fn omnisette_probe_anisette(url: &str) -> Result<(u64, String), omnise
 }
 
 pub use utils::{
-    CertificateIdentity, CertificateInfo, MachO, MachOExt, MobileProvision, ProvisionInfo,
-    write_private,
+    CertificateIdentity, CertificateInfo, MachO, MachOExt, MobileProvision, ProfileKind,
+    ProvisionInfo, RevocationStatus, check_revocation, write_private,
 };
 
 use thiserror::Error as ThisError;

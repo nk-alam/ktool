@@ -29,6 +29,13 @@ pub struct CertificateProfile {
     password_secret_id: Option<String>,
     #[serde(default)]
     fallback_password: Option<String>,
+    /// Cached live OCSP check result (`"good"`, `"revoked"`, or `"unknown"`).
+    #[serde(default)]
+    pub revocation_status: Option<String>,
+    #[serde(default)]
+    pub revocation_detail: Option<String>,
+    #[serde(default)]
+    pub revocation_checked_at: Option<String>,
 }
 
 impl CertificateProfile {
@@ -58,6 +65,9 @@ impl CertificateProfile {
             allows_all_devices,
             password_secret_id: None,
             fallback_password: None,
+            revocation_status: None,
+            revocation_detail: None,
+            revocation_checked_at: None,
         };
         profile.store_password(password);
         profile
@@ -84,6 +94,10 @@ impl CertificateProfile {
                 .map_err(|_| Error::Certificate("Saved .p12 password is not valid UTF-8".into()));
         }
         Ok(self.fallback_password.clone().unwrap_or_default())
+    }
+
+    pub fn is_revoked(&self) -> bool {
+        self.revocation_status.as_deref() == Some("revoked")
     }
 
     pub fn forget_secret(&self) {

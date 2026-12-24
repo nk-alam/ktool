@@ -389,7 +389,7 @@ pub fn browser_auth_card<'a, M: Clone + 'a>(
 
     let status_row = row![
         if connected {
-            pulse_dot(8.0, (pulse_tick as f32) * 0.6, |t: &Theme| t.palette().success)
+            appearance::live_dot(10.0, (pulse_tick as f32) * 0.45, true)
         } else {
             appearance::svg_icon_spin(
                 appearance::Icon::Loader,
@@ -536,13 +536,25 @@ pub fn empty_state<'a, M: 'a>(
         .into()
 }
 
-/// A sidebar navigation entry, 38px tall with RADIUS_M corners, crisp SVG icon,
-/// and a sleek left accent bar when selected. `msg` is `None` while disabled.
+/// A sidebar navigation entry, 36px tall with RADIUS_M corners, crisp SVG icon,
+/// subtle left accent bar when selected, and optional hover shortcut tooltip.
+#[allow(dead_code)]
 pub fn nav_item<'a, M: Clone + 'a>(
     icon: appearance::Icon,
     label: String,
     selected: bool,
     badge: Option<String>,
+    msg: Option<M>,
+) -> Element<'a, M> {
+    nav_item_with_hint(icon, label, selected, badge, None, msg)
+}
+
+pub fn nav_item_with_hint<'a, M: Clone + 'a>(
+    icon: appearance::Icon,
+    label: String,
+    selected: bool,
+    badge: Option<String>,
+    hint: Option<String>,
     msg: Option<M>,
 ) -> Element<'a, M> {
     let icon_color = if selected {
@@ -553,7 +565,7 @@ pub fn nav_item<'a, M: Clone + 'a>(
 
     let indicator: Element<'a, M> = container(text(""))
         .width(Length::Fixed(3.0))
-        .height(Length::Fixed(if selected { 18.0 } else { 0.0 }))
+        .height(Length::Fixed(if selected { 16.0 } else { 0.0 }))
         .style(move |theme: &Theme| container::Style {
             background: Some(iced::Background::Color(if selected {
                 appearance::primary_text(theme)
@@ -568,10 +580,18 @@ pub fn nav_item<'a, M: Clone + 'a>(
         })
         .into();
 
+    let label_el = if selected {
+        text(label)
+            .font(appearance::bold_font())
+            .size(appearance::FONT_BODY)
+    } else {
+        text(label).size(appearance::FONT_BODY)
+    };
+
     let mut content = row![
         indicator,
         appearance::svg_icon_themed(icon, 16.0, icon_color),
-        text(label).size(appearance::FONT_BODY),
+        label_el,
         container(text("")).width(Fill),
     ]
     .spacing(appearance::SPACE_S)
@@ -583,20 +603,17 @@ pub fn nav_item<'a, M: Clone + 'a>(
         content = content.push(
             container(
                 text(badge_label)
-                    .size(appearance::FONT_CAPTION)
+                    .size(11.0)
+                    .font(appearance::bold_font())
                     .style(|_theme: &Theme| text::Style {
                         color: Some(iced::Color::WHITE),
                     }),
             )
-            .padding(
-                iced::Padding::ZERO
-                    .vertical(1.0)
-                    .horizontal(appearance::SPACE_S),
-            )
+            .padding(iced::Padding::ZERO.vertical(2.0).horizontal(6.0))
             .style(|theme: &Theme| container::Style {
                 background: Some(iced::Background::Color(theme.palette().primary)),
                 border: iced::Border {
-                    radius: appearance::RADIUS_L.into(),
+                    radius: 999.0.into(),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -604,85 +621,183 @@ pub fn nav_item<'a, M: Clone + 'a>(
         );
     }
 
-    button(content)
+    let btn = button(content)
         .width(Fill)
-        .height(38.0)
+        .height(36.0)
         .padding(iced::Padding {
             top: 0.0,
-            right: appearance::SPACE_M,
+            right: appearance::SPACE_S + 2.0,
             bottom: 0.0,
             left: appearance::SPACE_XS,
         })
         .on_press_maybe(msg)
         .style(move |theme: &Theme, status: button::Status| {
             let palette = theme.palette();
-            let (background, text_color) = match status {
-                button::Status::Disabled => {
-                    (iced::Color::TRANSPARENT, appearance::muted_text(theme))
-                }
+            let (background, text_color, border_color) = match status {
+                button::Status::Disabled => (
+                    iced::Color::TRANSPARENT,
+                    appearance::muted_text(theme),
+                    iced::Color::TRANSPARENT,
+                ),
                 _ if selected => (
                     palette.primary.scale_alpha(0.14),
                     appearance::primary_text(theme),
+                    appearance::primary_text(theme).scale_alpha(0.18),
                 ),
-                button::Status::Hovered | button::Status::Pressed => {
-                    (palette.text.scale_alpha(0.06), palette.text)
-                }
-                button::Status::Active => (iced::Color::TRANSPARENT, palette.text),
+                button::Status::Hovered | button::Status::Pressed => (
+                    palette.text.scale_alpha(0.06),
+                    palette.text,
+                    iced::Color::TRANSPARENT,
+                ),
+                button::Status::Active => (
+                    iced::Color::TRANSPARENT,
+                    palette.text.scale_alpha(0.88),
+                    iced::Color::TRANSPARENT,
+                ),
             };
             button::Style {
                 background: Some(iced::Background::Color(background)),
                 text_color,
                 border: iced::Border {
+                    width: 1.0,
+                    color: border_color,
                     radius: appearance::RADIUS_M.into(),
-                    ..Default::default()
                 },
                 ..Default::default()
             }
-        })
-        .into()
+        });
+
+    if let Some(hint) = hint {
+        let tip = container(
+            text(hint)
+                .font(appearance::mono_font())
+                .size(11.0)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(theme.palette().text),
+                }),
+        )
+        .padding([4, 8])
+        .style(|theme: &Theme| container::Style {
+            background: Some(iced::Background::Color(appearance::surface_sidebar(theme))),
+            border: iced::Border {
+                width: 1.0,
+                color: appearance::border_color(theme),
+                radius: appearance::RADIUS_S.into(),
+            },
+            shadow: appearance::modal_shadow(theme),
+            ..Default::default()
+        });
+        tooltip(btn, tip, tooltip::Position::Right)
+            .gap(10.0)
+            .delay(std::time::Duration::from_millis(450))
+            .into()
+    } else {
+        btn.into()
+    }
 }
 
-/// Full-size container with a semi-transparent black backdrop centering a card.
-pub fn modal<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
-    // iced's scrollbar floats over the content; keep a gutter so it never covers buttons.
-    let content = container(content).padding(iced::Padding {
-        right: appearance::SCROLLBAR_GUTTER,
-        ..iced::Padding::ZERO
-    });
-    let card = container(
-        scrollable(content)
-            .direction(appearance::thin_scrollbar())
-            .style(appearance::s_scrollable)
-            .height(iced::Length::Shrink),
+/// Compact keyboard shortcut badge (e.g., `Ctrl+O` or `⌘O`).
+pub fn kbd_badge<'a, M: 'a>(label: impl Into<String>) -> Element<'a, M> {
+    container(
+        text(label.into())
+            .font(appearance::mono_font())
+            .size(11.0)
+            .style(|theme: &Theme| text::Style {
+                color: Some(appearance::muted_text(theme)),
+            }),
     )
-    .padding(appearance::SPACE_L)
-    .max_width(460.0)
-    .style(|theme: &Theme| container::Style {
-        background: Some(iced::Background::Color(appearance::surface_card(theme))),
+    .padding([2, 6])
+    .style(|t: &Theme| container::Style {
+        background: Some(iced::Background::Color(appearance::raised(t, 0.05))),
         border: iced::Border {
             width: 1.0,
-            color: appearance::border_color(theme),
-            radius: appearance::RADIUS_L.into(),
+            color: appearance::border_color(t),
+            radius: 5.0.into(),
         },
         ..Default::default()
-    });
+    })
+    .into()
+}
 
+/// Full-size container with a semi-transparent backdrop centering a card.
+pub fn modal<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    let card = modal_card(content);
     // `opaque` makes the backdrop swallow clicks so the UI behind the dialog stays inert.
     opaque(
         container(card)
             .width(Fill)
             .height(Fill)
             .center(Fill)
+            .padding(appearance::SPACE_L)
             .style(|_theme: &Theme| container::Style {
                 background: Some(iced::Background::Color(iced::Color {
                     r: 0.0,
                     g: 0.0,
                     b: 0.0,
-                    a: 0.45,
+                    a: 0.56,
                 })),
                 ..Default::default()
             }),
     )
+}
+
+/// Modal whose backdrop closes on click.
+pub fn modal_dismissable<'a, M: Clone + 'a>(
+    content: Element<'a, M>,
+    on_dismiss: M,
+) -> Element<'a, M> {
+    let card = modal_card(content);
+    // Clickable backdrop behind an opaque card so clicking inside the card never closes it.
+    iced::widget::stack![
+        iced::widget::mouse_area(
+            container(text(""))
+                .width(Fill)
+                .height(Fill)
+                .style(|_theme: &Theme| container::Style {
+                    background: Some(iced::Background::Color(iced::Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 0.56,
+                    })),
+                    ..Default::default()
+                }),
+        )
+        .on_press(on_dismiss),
+        container(opaque(card))
+            .width(Fill)
+            .height(Fill)
+            .center(Fill)
+            .padding(appearance::SPACE_L),
+    ]
+    .into()
+}
+
+fn modal_card<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    // iced's scrollbar floats over the content; keep a gutter so it never covers buttons.
+    let content = container(content).padding(iced::Padding {
+        right: appearance::SCROLLBAR_GUTTER,
+        ..iced::Padding::ZERO
+    });
+    container(
+        scrollable(content)
+            .direction(appearance::thin_scrollbar())
+            .style(appearance::s_scrollable)
+            .height(iced::Length::Shrink),
+    )
+    .padding(appearance::SPACE_L)
+    .max_width(480.0)
+    .style(|theme: &Theme| container::Style {
+        background: Some(iced::Background::Color(appearance::surface_card(theme))),
+        border: iced::Border {
+            width: 1.0,
+            color: appearance::border_color(theme),
+            radius: 16.0.into(),
+        },
+        shadow: appearance::modal_shadow(theme),
+        ..Default::default()
+    })
+    .into()
 }
 
 /// A confirmation dialog built on [`modal`].
@@ -767,46 +882,44 @@ impl Banner {
     }
 }
 
-/// A full-width inline banner with a colored border, prefix glyph, and dismiss button.
+/// A full-width inline toast banner with crisp SVG icon, soft tint, and dismiss button.
 pub fn banner_view<'a, M: Clone + 'a>(banner: &'a Banner, on_dismiss: M) -> Element<'a, M> {
-    let (glyph, kind): (&str, fn(&Theme) -> iced::Color) = match banner.kind {
-        BannerKind::Success => ("✓", |theme| theme.palette().success),
-        BannerKind::Info => ("i", appearance::primary_text),
-        BannerKind::Error => ("!", appearance::danger_text),
+    let (icon, kind): (appearance::Icon, fn(&Theme) -> iced::Color) = match banner.kind {
+        BannerKind::Success => (appearance::Icon::CheckCircle, |theme| theme.palette().success),
+        BannerKind::Info => (appearance::Icon::Info, appearance::primary_text),
+        BannerKind::Error => (appearance::Icon::AlertTriangle, appearance::danger_text),
     };
 
     let container_style = move |theme: &Theme| container::Style {
-        background: Some(iced::Background::Color(appearance::surface_card(theme))),
+        background: Some(iced::Background::Color(kind(theme).scale_alpha(0.09))),
         border: iced::Border {
             width: 1.0,
-            color: kind(theme),
+            color: kind(theme).scale_alpha(0.32),
             radius: appearance::RADIUS_M.into(),
         },
         ..Default::default()
     };
 
-    let glyph_text = text(glyph)
-        .size(appearance::FONT_BODY)
-        .style(move |theme: &Theme| text::Style {
-            color: Some(kind(theme)),
-        });
-
-    let dismiss = button(text("×").size(appearance::FONT_SUBHEAD))
-        .on_press(on_dismiss)
-        .style(appearance::s_button)
-        .padding([appearance::SPACE_XS, appearance::SPACE_S]);
+    let dismiss = button(appearance::svg_icon_themed(
+        appearance::Icon::X,
+        14.0,
+        appearance::muted_text,
+    ))
+    .on_press(on_dismiss)
+    .style(appearance::ghost_button)
+    .padding(5);
 
     let content = row![
-        glyph_text,
-        super::selectable_text::selectable_text(banner.text.clone()),
+        appearance::svg_icon_themed(icon, 16.0, kind),
+        container(super::selectable_text::selectable_text(banner.text.clone()).size(appearance::FONT_CAPTION)).width(Fill),
         dismiss,
     ]
-    .spacing(appearance::SPACE_M)
+    .spacing(appearance::SPACE_S + 2.0)
     .align_y(Alignment::Center);
 
     container(content)
         .width(Fill)
-        .padding(appearance::SPACE_M)
+        .padding([appearance::SPACE_S, appearance::SPACE_M])
         .style(container_style)
         .into()
 }
@@ -819,29 +932,34 @@ pub fn copyable_error<'a, M: 'a>(message: String, size: f32) -> Element<'a, M> {
         .into()
 }
 
-/// A small "?" icon with a tooltip explaining `text`.
-#[allow(dead_code)]
+/// A subtle info icon with a styled hover tooltip explaining `text`.
 pub fn help<'a, M: 'a>(text_content: String) -> Element<'a, M> {
-    let question = text("?")
-        .size(appearance::FONT_CAPTION)
-        .style(|theme: &Theme| text::Style {
-            color: Some(appearance::muted_text(theme)),
-        });
+    let icon = appearance::svg_icon_themed(appearance::Icon::Info, 13.0, appearance::muted_text);
 
-    let tooltip_content = container(text(text_content))
-        .padding(appearance::SPACE_S)
-        .max_width(280.0)
-        .style(|theme: &Theme| container::Style {
-            background: Some(iced::Background::Color(appearance::surface_card(theme))),
-            border: iced::Border {
-                width: 1.0,
-                color: appearance::border_color(theme),
-                radius: appearance::RADIUS_M.into(),
-            },
-            ..Default::default()
-        });
+    let tooltip_content = container(
+        text(text_content)
+            .size(appearance::FONT_CAPTION)
+            .style(|theme: &Theme| text::Style {
+                color: Some(theme.palette().text),
+            }),
+    )
+    .padding([appearance::SPACE_S, appearance::SPACE_M])
+    .max_width(260.0)
+    .style(|theme: &Theme| container::Style {
+        background: Some(iced::Background::Color(appearance::surface_sidebar(theme))),
+        border: iced::Border {
+            width: 1.0,
+            color: appearance::border_color(theme),
+            radius: appearance::RADIUS_M.into(),
+        },
+        shadow: appearance::modal_shadow(theme),
+        ..Default::default()
+    });
 
-    tooltip(question, tooltip_content, tooltip::Position::Top).into()
+    tooltip(icon, tooltip_content, tooltip::Position::Top)
+        .gap(6.0)
+        .delay(std::time::Duration::from_millis(160))
+        .into()
 }
 
 /// A labeled field: label on top, control in the middle, optional helper text below.

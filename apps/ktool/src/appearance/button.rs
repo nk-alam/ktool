@@ -7,47 +7,65 @@ use super::{THEME_CORNER_RADIUS, border_color, darken, lighten, raised};
 pub fn p_button(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.palette();
     let fg = Color::WHITE;
+    let base_grad = |top: Color, bottom: Color| {
+        Background::Gradient(iced::Gradient::Linear(
+            iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+                .add_stop(0.0, top)
+                .add_stop(1.0, bottom),
+        ))
+    };
 
     match status {
         button::Status::Active => button::Style {
-            background: Some(Background::Color(palette.primary)),
+            background: Some(base_grad(lighten(palette.primary, 0.05), palette.primary)),
             text_color: fg,
             border: Border {
-                color: Color::TRANSPARENT,
-                width: 0.0,
+                color: lighten(palette.primary, 0.14).scale_alpha(0.45),
+                width: 1.0,
                 radius: THEME_CORNER_RADIUS.into(),
             },
-            shadow: Shadow::default(),
+            shadow: Shadow {
+                color: palette.primary.scale_alpha(0.24),
+                offset: iced::Vector::new(0.0, 2.0),
+                blur_radius: 8.0,
+            },
             snap: false,
         },
         button::Status::Hovered => button::Style {
-            background: Some(Background::Color(lighten(palette.primary, 0.09))),
+            background: Some(base_grad(
+                lighten(palette.primary, 0.12),
+                lighten(palette.primary, 0.04),
+            )),
             text_color: fg,
             border: Border {
-                color: Color::TRANSPARENT,
-                width: 0.0,
+                color: lighten(palette.primary, 0.22).scale_alpha(0.65),
+                width: 1.0,
                 radius: THEME_CORNER_RADIUS.into(),
             },
-            shadow: Shadow::default(),
+            shadow: Shadow {
+                color: palette.primary.scale_alpha(0.38),
+                offset: iced::Vector::new(0.0, 3.0),
+                blur_radius: 14.0,
+            },
             snap: false,
         },
         button::Status::Pressed => button::Style {
-            background: Some(Background::Color(darken(palette.primary, 0.08))),
+            background: Some(Background::Color(darken(palette.primary, 0.07))),
             text_color: fg,
             border: Border {
                 color: Color::TRANSPARENT,
-                width: 0.0,
+                width: 1.0,
                 radius: THEME_CORNER_RADIUS.into(),
             },
             shadow: Shadow::default(),
             snap: false,
         },
         button::Status::Disabled => button::Style {
-            background: Some(Background::Color(palette.primary.scale_alpha(0.35))),
-            text_color: fg.scale_alpha(0.65),
+            background: Some(Background::Color(palette.primary.scale_alpha(0.32))),
+            text_color: fg.scale_alpha(0.6),
             border: Border {
                 color: Color::TRANSPARENT,
-                width: 0.0,
+                width: 1.0,
                 radius: THEME_CORNER_RADIUS.into(),
             },
             shadow: Shadow::default(),

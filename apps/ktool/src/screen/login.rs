@@ -1,5 +1,5 @@
 use iced::futures::SinkExt;
-use iced::widget::{button, checkbox, column, container, row, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Fill, Task, Theme};
 use ktool_core::auth::{LoginStage, TwoFactorAction, TwoFactorMethod, TwoFactorRequest};
 use ktool_core::auth::Account;
@@ -325,32 +325,17 @@ impl LoginForm {
         Task::run(Self::perform_login(email, password, rx), |msg| msg)
     }
 
-    /// `cancel_label` adds a secondary button beside Next (Cancel in the sheet, Back in onboarding).
+    /// `cancel_label` adds a secondary button in the footer (Cancel in the sheet, Back in onboarding).
     pub fn view(&self, cancel_label: Option<String>) -> Element<'_, Message> {
-        let title = text(t!("login_title"))
-            .font(appearance::bold_font())
-            .size(appearance::FONT_SUBHEAD);
-
         let body: Element<'_, Message> = if self.show_two_factor {
             self.view_two_factor()
         } else {
             self.view_login()
         };
 
-        // Button row: cancel/back on the left, primary action on the right.
-        let mut buttons = row![]
+        let mut footer = row![]
             .spacing(appearance::SPACE_S)
             .align_y(Alignment::Center);
-
-        if !self.show_two_factor && !self.is_logging_in {
-            buttons = buttons.push(
-                button(text("Use Browser Instead \u{2197}").size(appearance::FONT_CAPTION))
-                    .on_press(Message::OpenBrowserAuth)
-                    .style(appearance::s_button),
-            );
-        }
-
-        buttons = buttons.push(container(text("")).width(Fill));
 
         if let Some(cancel_label) = cancel_label {
             let cancel_msg = if self.show_two_factor {
@@ -358,39 +343,82 @@ impl LoginForm {
             } else {
                 Message::LoginCancel
             };
-            buttons = buttons.push(
-                button(text(cancel_label))
-                    .on_press(cancel_msg)
-                    .style(appearance::s_button),
+            footer = footer.push(
+                button(
+                    row![
+                        appearance::svg_icon_themed(
+                            appearance::Icon::ChevronLeft,
+                            13.0,
+                            appearance::muted_text,
+                        ),
+                        text(cancel_label).size(appearance::FONT_CAPTION),
+                    ]
+                    .spacing(appearance::SPACE_XS)
+                    .align_y(Alignment::Center),
+                )
+                .on_press(cancel_msg)
+                .padding([appearance::SPACE_XS + 2.0, appearance::SPACE_S])
+                .style(appearance::ghost_button),
             );
         }
 
-        if !self.show_two_factor {
-            buttons = buttons.push(
-                button(text(if self.is_logging_in {
-                    t!("login_loading")
-                } else {
-                    t!("next")
-                }))
-                .on_press_maybe(if self.is_logging_in {
-                    None
-                } else {
-                    Some(Message::LoginSubmit)
-                })
-                .style(appearance::p_button),
+        footer = footer.push(container(text("")).width(Fill));
+
+        if !self.show_two_factor && !self.is_logging_in {
+            footer = footer.push(
+                button(
+                    row![
+                        appearance::svg_icon_themed(
+                            appearance::Icon::Globe,
+                            12.0,
+                            appearance::primary_text,
+                        ),
+                        text("Use Browser Instead \u{2197}").size(appearance::FONT_CAPTION),
+                    ]
+                    .spacing(appearance::SPACE_XS)
+                    .align_y(Alignment::Center),
+                )
+                .on_press(Message::OpenBrowserAuth)
+                .padding(0)
+                .style(appearance::link_button),
             );
         }
 
-        let content = column![title, body, buttons,].spacing(appearance::SPACE_L);
-
-        container(content).into()
+        container(column![body, footer].spacing(appearance::SPACE_M)).into()
     }
 
     fn view_login(&self) -> Element<'_, Message> {
+        let header = column![
+            container(appearance::app_logo_el(44.0))
+                .width(Fill)
+                .center_x(Fill),
+            text("Sign in with Apple ID")
+                .font(appearance::bold_font())
+                .size(appearance::FONT_TITLE)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center),
+            row![
+                appearance::svg_icon_themed(
+                    appearance::Icon::Lock,
+                    12.0,
+                    appearance::muted_text,
+                ),
+                text("Credentials sent directly to Apple.")
+                    .size(appearance::FONT_CAPTION)
+                    .style(|theme: &Theme| text::Style {
+                        color: Some(appearance::muted_text(theme)),
+                    }),
+            ]
+            .spacing(appearance::SPACE_XS)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(appearance::SPACE_XS)
+        .align_x(Alignment::Center);
+
         let email_input = text_input("name@example.com", &self.email)
             .on_input(Message::EmailChanged)
             .style(appearance::s_text_input)
-            .padding(appearance::SPACE_S)
+            .padding([appearance::SPACE_S + 2.0, appearance::SPACE_M])
             .width(Fill);
 
         let password_placeholder = t!("login_password_placeholder").to_string();
@@ -398,45 +426,90 @@ impl LoginForm {
             .on_input(Message::PasswordChanged)
             .secure(!self.show_password)
             .style(appearance::s_text_input)
-            .padding(appearance::SPACE_S)
+            .padding([appearance::SPACE_S + 2.0, appearance::SPACE_M])
             .width(Fill);
         if !self.is_logging_in {
             password_input = password_input.on_submit(Message::LoginSubmit);
         }
 
-        let show_password_checkbox = checkbox(self.show_password)
-            .label(t!("login_show_password"))
-            .on_toggle(Message::ToggleShowPassword);
+        let eye_icon = if self.show_password {
+            appearance::Icon::EyeOff
+        } else {
+            appearance::Icon::Eye
+        };
+        let eye_toggle = button(appearance::svg_icon_themed(
+            eye_icon,
+            16.0,
+            appearance::muted_text,
+        ))
+        .on_press(Message::ToggleShowPassword(!self.show_password))
+        .padding([appearance::SPACE_S + 2.0, appearance::SPACE_S + 4.0])
+        .style(appearance::s_button);
 
-        let email_field =
-            components::field(t!("login_email").to_string(), None, email_input.into());
+        let email_field = components::field("Apple ID".to_string(), None, email_input.into());
 
-        let mut password_field_content =
-            column![password_input, show_password_checkbox,].spacing(appearance::SPACE_XS);
+        let mut password_field_content = column![
+            row![password_input, eye_toggle]
+                .spacing(appearance::SPACE_XS)
+                .align_y(Alignment::Center),
+        ]
+        .spacing(appearance::SPACE_XS);
 
         if let Some(error) = &self.login_error {
             password_field_content = password_field_content.push(components::copyable_error(
                 error.clone(),
-                appearance::FONT_BODY,
+                appearance::FONT_CAPTION,
             ));
         }
 
         let password_field = components::field(
-            t!("login_password").to_string(),
+            "Password".to_string(),
             None,
             password_field_content.into(),
         );
 
-        let mut content = column![
-            text(t!("login_only_set_to_fruit"))
-                .size(appearance::FONT_CAPTION)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(appearance::muted_text(theme)),
-                }),
-            email_field,
-            password_field,
-        ]
-        .spacing(appearance::SPACE_M);
+        let submit_content: Element<'_, Message> = if self.is_logging_in {
+            row![
+                appearance::svg_icon_spin(
+                    appearance::Icon::Loader,
+                    15.0,
+                    (self.pulse_tick as f32) * 0.65,
+                    |_| iced::Color::WHITE,
+                ),
+                text(t!("login_loading"))
+                    .font(appearance::bold_font())
+                    .style(|_| text::Style {
+                        color: Some(iced::Color::WHITE),
+                    }),
+            ]
+            .spacing(appearance::SPACE_S)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            text("Sign In")
+                .font(appearance::bold_font())
+                .style(|_| text::Style {
+                    color: Some(iced::Color::WHITE),
+                })
+                .into()
+        };
+
+        let submit_btn = button(
+            container(submit_content)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center),
+        )
+        .on_press_maybe(if self.is_logging_in {
+            None
+        } else {
+            Some(Message::LoginSubmit)
+        })
+        .padding([appearance::SPACE_S + 3.0, appearance::SPACE_L])
+        .width(Fill)
+        .style(appearance::p_button);
+
+        let mut content = column![header, email_field, password_field, submit_btn]
+            .spacing(appearance::SPACE_M);
 
         if let Some(stage) = &self.current_stage {
             content = content.push(view_stage_timeline(stage, self.started_at, self.pulse_tick));
@@ -450,17 +523,6 @@ impl LoginForm {
     }
 
     fn view_two_factor(&self) -> Element<'_, Message> {
-        let code_placeholder = "6-digit code".to_string();
-        let mut code_input = text_input(&code_placeholder, &self.two_factor_code)
-            .on_input(Message::TwoFactorCodeChanged)
-            .style(appearance::s_text_input)
-            .padding(appearance::SPACE_M)
-            .size(appearance::FONT_SUBHEAD)
-            .width(Fill);
-        if !self.is_logging_in {
-            code_input = code_input.on_submit(Message::TwoFactorSubmit);
-        }
-
         let active_phone_label = self
             .active_phone_id
             .and_then(|id| self.trusted_phones.iter().find(|(pid, _, _)| *pid == id))
@@ -473,29 +535,70 @@ impl LoginForm {
                 }
             });
 
-        let description = match self.two_factor_method {
-            TwoFactorMethod::Device => {
-                "Enter the verification code sent to your trusted Apple device.".to_string()
-            }
-            TwoFactorMethod::Sms => {
+        let (method_icon, description) = match self.two_factor_method {
+            TwoFactorMethod::Device => (
+                appearance::Icon::Smartphone,
+                "Enter the 6-digit code shown on your trusted Apple device.".to_string(),
+            ),
+            TwoFactorMethod::Sms => (
+                appearance::Icon::MessageSquare,
                 if let Some(masked) = active_phone_label {
-                    format!("Enter the verification code sent as a text message to {masked}.")
+                    format!("Enter the 6-digit code texted to {masked}.")
                 } else {
                     t!("login_two_fa_sms_desc").to_string()
-                }
-            }
-            TwoFactorMethod::Voice => {
+                },
+            ),
+            TwoFactorMethod::Voice => (
+                appearance::Icon::Phone,
                 if let Some(masked) = active_phone_label {
-                    format!("Apple is calling {masked}. Enter the 6-digit code you hear.")
+                    format!("Apple is calling {masked}. Enter the 6-digit code.")
                 } else {
-                    "Apple is calling your trusted phone number. Enter the 6-digit code you hear."
-                        .to_string()
-                }
-            }
+                    "Apple is calling your trusted phone. Enter the 6-digit code.".to_string()
+                },
+            ),
         };
 
+        let header = column![
+            container(appearance::icon_badge(
+                method_icon,
+                46.0,
+                22.0,
+                appearance::primary_text,
+            ))
+            .width(Fill)
+            .center_x(Fill),
+            text("Verify Your Identity")
+                .font(appearance::bold_font())
+                .size(appearance::FONT_TITLE)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center),
+            text(description)
+                .size(appearance::FONT_CAPTION)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(appearance::muted_text(theme)),
+                }),
+        ]
+        .spacing(appearance::SPACE_XS)
+        .align_x(Alignment::Center);
+
+        let mut code_input = text_input("000000", &self.two_factor_code)
+            .on_input(Message::TwoFactorCodeChanged)
+            .font(appearance::mono_font())
+            .align_x(iced::alignment::Horizontal::Center)
+            .style(appearance::s_text_input)
+            .padding([appearance::SPACE_M, appearance::SPACE_L])
+            .size(22.0)
+            .width(Fill);
+        if !self.is_logging_in {
+            code_input = code_input.on_submit(Message::TwoFactorSubmit);
+        }
+
         let latest_hint = text(t!("login_two_fa_latest_hint"))
-            .size(appearance::FONT_CAPTION)
+            .size(11.0)
+            .width(Fill)
+            .align_x(iced::alignment::Horizontal::Center)
             .style(|theme: &Theme| text::Style {
                 color: Some(appearance::muted_text(theme)),
             });
@@ -504,11 +607,20 @@ impl LoginForm {
         if let Some(status) = &self.two_factor_status {
             code_field_content = code_field_content.push(
                 container(
-                    text(status.clone())
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &Theme| text::Style {
-                            color: Some(theme.palette().success),
-                        }),
+                    row![
+                        appearance::svg_icon_themed(
+                            appearance::Icon::CheckCircle,
+                            13.0,
+                            |t: &Theme| t.palette().success,
+                        ),
+                        text(status.clone())
+                            .size(appearance::FONT_CAPTION)
+                            .style(|theme: &Theme| text::Style {
+                                color: Some(theme.palette().success),
+                            }),
+                    ]
+                    .spacing(appearance::SPACE_XS)
+                    .align_y(Alignment::Center),
                 )
                 .padding([appearance::SPACE_S, appearance::SPACE_M])
                 .width(Fill)
@@ -551,25 +663,59 @@ impl LoginForm {
         if let Some(error) = &self.two_factor_error {
             code_field_content = code_field_content.push(components::copyable_error(
                 error.clone(),
-                appearance::FONT_BODY,
+                appearance::FONT_CAPTION,
             ));
         }
 
-        let code_field = components::field(
-            "Two-factor authentication".to_string(),
-            Some(description),
-            code_field_content.into(),
-        );
+        let verify_content: Element<'_, Message> = if self.is_logging_in {
+            row![
+                appearance::svg_icon_spin(
+                    appearance::Icon::Loader,
+                    15.0,
+                    (self.pulse_tick as f32) * 0.65,
+                    |_| iced::Color::WHITE,
+                ),
+                text(t!("login_verifying"))
+                    .font(appearance::bold_font())
+                    .style(|_| text::Style {
+                        color: Some(iced::Color::WHITE),
+                    }),
+            ]
+            .spacing(appearance::SPACE_S)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            text(t!("login_verify"))
+                .font(appearance::bold_font())
+                .style(|_| text::Style {
+                    color: Some(iced::Color::WHITE),
+                })
+                .into()
+        };
 
-        let mut content = column![code_field].spacing(appearance::SPACE_M);
+        let verify_button = button(
+            container(verify_content)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center),
+        )
+        .on_press_maybe(if self.is_logging_in || self.two_factor_tx.is_none() {
+            None
+        } else {
+            Some(Message::TwoFactorSubmit)
+        })
+        .padding([appearance::SPACE_S + 3.0, appearance::SPACE_L])
+        .width(Fill)
+        .style(appearance::p_button);
+
+        let mut content = column![header, code_field_content, verify_button]
+            .spacing(appearance::SPACE_M);
 
         if let Some(stage) = &self.current_stage {
             content = content.push(view_stage_timeline(stage, self.started_at, self.pulse_tick));
         }
 
-        // Real Apple delivery options panel (matching iCloud's SMS / Voice Call / Trusted Device options)
         let mut options_rows = column![
-            text("Didn't get a verification code?")
+            text("Didn't receive a code?")
                 .font(appearance::bold_font())
                 .size(appearance::FONT_CAPTION),
         ]
@@ -579,29 +725,37 @@ impl LoginForm {
             let masked = if !dial.is_empty() {
                 dial.clone()
             } else if !last_two.is_empty() {
-                format!("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}{last_two}")
+                format!("\u{2022}\u{2022}\u{2022}\u{2022}{last_two}")
             } else {
                 "trusted number".to_string()
             };
 
             let sms_label = if self.two_factor_method == TwoFactorMethod::Sms {
-                "Text code again"
+                "Text again"
             } else {
-                "Text code (SMS)"
+                "Text (SMS)"
             };
             let sms_btn = button(
-                column![
-                    text(sms_label)
-                        .font(appearance::bold_font())
-                        .size(appearance::FONT_CAPTION),
-                    text(masked.clone())
-                        .size(11.0)
-                        .style(|theme: &Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
-                        }),
+                row![
+                    appearance::svg_icon_themed(
+                        appearance::Icon::MessageSquare,
+                        14.0,
+                        appearance::muted_text,
+                    ),
+                    column![
+                        text(sms_label)
+                            .font(appearance::bold_font())
+                            .size(appearance::FONT_CAPTION),
+                        text(masked.clone())
+                            .size(11.0)
+                            .style(|theme: &Theme| text::Style {
+                                color: Some(appearance::muted_text(theme)),
+                            }),
+                    ]
+                    .spacing(1),
                 ]
-                .spacing(2)
-                .align_x(Alignment::Center)
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center)
                 .width(Fill),
             )
             .on_press_maybe(if self.is_logging_in {
@@ -609,23 +763,31 @@ impl LoginForm {
             } else {
                 Some(Message::SendCodeViaSms(*id))
             })
-            .padding([appearance::SPACE_S, appearance::SPACE_M])
+            .padding([appearance::SPACE_S, appearance::SPACE_S + 2.0])
             .width(Fill)
             .style(appearance::s_button);
 
             let voice_btn = button(
-                column![
-                    text("Get a phone call")
-                        .font(appearance::bold_font())
-                        .size(appearance::FONT_CAPTION),
-                    text(masked)
-                        .size(11.0)
-                        .style(|theme: &Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
-                        }),
+                row![
+                    appearance::svg_icon_themed(
+                        appearance::Icon::Phone,
+                        14.0,
+                        appearance::muted_text,
+                    ),
+                    column![
+                        text("Phone call")
+                            .font(appearance::bold_font())
+                            .size(appearance::FONT_CAPTION),
+                        text(masked)
+                            .size(11.0)
+                            .style(|theme: &Theme| text::Style {
+                                color: Some(appearance::muted_text(theme)),
+                            }),
+                    ]
+                    .spacing(1),
                 ]
-                .spacing(2)
-                .align_x(Alignment::Center)
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center)
                 .width(Fill),
             )
             .on_press_maybe(if self.is_logging_in {
@@ -633,7 +795,7 @@ impl LoginForm {
             } else {
                 Some(Message::SendCodeViaVoice(*id))
             })
-            .padding([appearance::SPACE_S, appearance::SPACE_M])
+            .padding([appearance::SPACE_S, appearance::SPACE_S + 2.0])
             .width(Fill)
             .style(appearance::s_button);
 
@@ -645,10 +807,16 @@ impl LoginForm {
         }
 
         let resend_device_btn = button(
-            text("Send to trusted Apple device instead")
-                .size(appearance::FONT_CAPTION)
-                .width(Fill)
-                .center(),
+            row![
+                appearance::svg_icon_themed(
+                    appearance::Icon::Smartphone,
+                    13.0,
+                    appearance::muted_text,
+                ),
+                text("Send to trusted Apple device").size(appearance::FONT_CAPTION),
+            ]
+            .spacing(appearance::SPACE_XS + 2.0)
+            .align_y(Alignment::Center),
         )
         .on_press_maybe(if self.is_logging_in {
             None
@@ -666,18 +834,7 @@ impl LoginForm {
             )
             .on_press(Message::OpenDynamicLink(url.clone()))
             .padding(0)
-            .style(|theme: &Theme, status| iced::widget::button::Style {
-                background: None,
-                text_color: match status {
-                    iced::widget::button::Status::Hovered => {
-                        theme.palette().primary.scale_alpha(0.75)
-                    }
-                    _ => theme.palette().primary,
-                },
-                border: iced::Border::default(),
-                shadow: iced::Shadow::default(),
-                snap: false,
-            });
+            .style(appearance::link_button);
             options_rows = options_rows.push(recovery_link);
         }
 
@@ -686,11 +843,11 @@ impl LoginForm {
                 .padding(appearance::SPACE_M)
                 .width(Fill)
                 .style(|theme: &Theme| container::Style {
-                    background: Some(iced::Background::Color(appearance::surface_card(theme))),
+                    background: Some(iced::Background::Color(appearance::raised(theme, 0.03))),
                     border: iced::Border {
                         width: 1.0,
                         color: appearance::border_color(theme),
-                        radius: appearance::RADIUS_L.into(),
+                        radius: appearance::RADIUS_M.into(),
                     },
                     ..Default::default()
                 }),
@@ -700,25 +857,6 @@ impl LoginForm {
             content = content.push(self.view_failure(raw));
         }
 
-        let verify_button = button(text(if self.is_logging_in {
-            t!("login_verifying")
-        } else {
-            t!("login_verify")
-        }))
-        .on_press_maybe(if self.is_logging_in || self.two_factor_tx.is_none() {
-            None
-        } else {
-            Some(Message::TwoFactorSubmit)
-        })
-        .padding([appearance::SPACE_S, appearance::SPACE_L])
-        .style(appearance::p_button);
-
-        let buttons = row![container(text("")).width(Fill), verify_button,]
-            .spacing(appearance::SPACE_S)
-            .align_y(Alignment::Center);
-
-        content = content.push(buttons);
-
         content.into()
     }
 
@@ -726,14 +864,24 @@ impl LoginForm {
         let kind = login_error::classify(raw);
         let troubleshooting = login_error::troubleshooting(kind, raw);
 
-        let title = text(troubleshooting.title)
-            .font(appearance::bold_font())
-            .size(appearance::FONT_BODY)
-            .style(|theme: &Theme| text::Style {
-                color: Some(theme.palette().danger),
-            });
+        let header = row![
+            appearance::icon_badge(
+                appearance::Icon::AlertTriangle,
+                30.0,
+                15.0,
+                appearance::danger_text,
+            ),
+            text(troubleshooting.title)
+                .font(appearance::bold_font())
+                .size(appearance::FONT_BODY)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(appearance::danger_text(theme)),
+                }),
+        ]
+        .spacing(appearance::SPACE_S)
+        .align_y(Alignment::Center);
 
-        let summary = text(troubleshooting.summary).size(appearance::FONT_BODY);
+        let summary = text(troubleshooting.summary).size(appearance::FONT_CAPTION);
 
         let things_to_try = text(t!("login_trouble_things_to_try"))
             .font(appearance::bold_font())
@@ -742,20 +890,21 @@ impl LoginForm {
         let mut steps_column = column![].spacing(appearance::SPACE_XS);
         for (i, step) in troubleshooting.steps.iter().enumerate() {
             let number = text(format!("{}.", i + 1))
-                .size(appearance::FONT_BODY)
-                .width(18)
+                .size(appearance::FONT_CAPTION)
+                .width(16)
                 .style(|theme: &Theme| text::Style {
                     color: Some(appearance::muted_text(theme)),
                 });
-            let mut step_body = column![text(step.clone()).size(appearance::FONT_BODY)]
+            let mut step_body = column![text(step.clone()).size(appearance::FONT_CAPTION)]
                 .spacing(appearance::SPACE_XS)
                 .width(Fill);
             // The link sits under the step that mentions it, so "check the status page"
             // is directly followed by the page itself.
             if troubleshooting.link_step == Some(i)
-                && let Some((label, url)) = &troubleshooting.link {
-                    step_body = step_body.push(link_button(label.clone(), url));
-                }
+                && let Some((label, url)) = &troubleshooting.link
+            {
+                step_body = step_body.push(link_button(label.clone(), url));
+            }
             steps_column = steps_column.push(row![number, step_body].spacing(appearance::SPACE_S));
         }
 
@@ -791,26 +940,41 @@ impl LoginForm {
         } else {
             t!("login_trouble_show_details")
         };
-        let details_toggle = button(text(details_label).size(appearance::FONT_CAPTION))
-            .on_press(Message::ToggleDetails)
-            .style(|theme: &Theme, _status| iced::widget::button::Style {
-                background: None,
-                text_color: appearance::muted_text(theme),
-                border: iced::Border::default(),
-                shadow: iced::Shadow::default(),
-                snap: false,
-            })
-            .padding(0);
+        let details_toggle = button(
+            row![
+                appearance::svg_icon_themed(
+                    if self.show_details {
+                        appearance::Icon::ChevronDown
+                    } else {
+                        appearance::Icon::ChevronRight
+                    },
+                    12.0,
+                    appearance::muted_text,
+                ),
+                text(details_label).size(appearance::FONT_CAPTION),
+            ]
+            .spacing(appearance::SPACE_XS)
+            .align_y(Alignment::Center),
+        )
+        .on_press(Message::ToggleDetails)
+        .style(|theme: &Theme, _status| iced::widget::button::Style {
+            background: None,
+            text_color: appearance::muted_text(theme),
+            border: iced::Border::default(),
+            shadow: iced::Shadow::default(),
+            snap: false,
+        })
+        .padding(0);
 
         let mut card_content = column![
-            title,
+            header,
             summary,
             things_to_try,
             steps_column,
-            actions,
+            actions.wrap(),
             details_toggle,
         ]
-        .spacing(appearance::SPACE_M);
+        .spacing(appearance::SPACE_S + 2.0);
 
         if self.show_details {
             let details_text = selectable_text::selectable_text(raw)
@@ -928,8 +1092,7 @@ fn view_stage_timeline<'a>(
     started_at: Option<std::time::Instant>,
     pulse_tick: u64,
 ) -> Element<'a, Message> {
-    let spinner_frames = ["\u{280B}", "\u{2819}", "\u{2839}", "\u{2838}", "\u{283C}", "\u{2834}", "\u{2826}", "\u{2827}", "\u{2807}", "\u{280F}"];
-    let frame = spinner_frames[(pulse_tick as usize) % spinner_frames.len()];
+    let spin_angle = (pulse_tick as f32) * 0.65;
     let elapsed_label = started_at
         .map(|s| format!("{:.1}s", s.elapsed().as_secs_f32()))
         .unwrap_or_default();
@@ -944,27 +1107,25 @@ fn view_stage_timeline<'a>(
 
     let detail = match stage {
         LoginStage::ConnectingAnisette(url) => format!("Connecting to {url}…"),
-        LoginStage::AuthenticatingGrandSlam => "Authenticating with Apple GrandSlam (SRP)…".to_string(),
+        LoginStage::AuthenticatingGrandSlam => "Authenticating with Apple GrandSlam…".to_string(),
         LoginStage::RetryingIdentity { attempt, max } => {
-            format!("Rotating device identity ({attempt}/{max}) after Apple -29004…")
+            format!("Rotating identity ({attempt}/{max})…")
         }
         LoginStage::SendingTwoFactor(TwoFactorMethod::Device) => {
-            "Sending prompt to trusted Apple devices…".to_string()
+            "Sending prompt to trusted devices…".to_string()
         }
-        LoginStage::SendingTwoFactor(TwoFactorMethod::Sms) => {
-            "Requesting SMS verification code…".to_string()
-        }
+        LoginStage::SendingTwoFactor(TwoFactorMethod::Sms) => "Requesting SMS code…".to_string(),
         LoginStage::SendingTwoFactor(TwoFactorMethod::Voice) => {
-            "Requesting automated phone call from Apple…".to_string()
+            "Requesting voice call…".to_string()
         }
         LoginStage::WaitingForTwoFactor(_) => "Waiting for verification code…".to_string(),
-        LoginStage::VerifyingCode => "Verifying code with Apple…".to_string(),
+        LoginStage::VerifyingCode => "Verifying code…".to_string(),
         LoginStage::FinalizingSession => "Loading developer session…".to_string(),
     };
 
     let labels = [
-        "Connect Anisette identity service",
-        "Authenticate with Apple GrandSlam",
+        "Connect Anisette",
+        "Authenticate with Apple",
         "Two-factor verification",
         "Verify security code",
         "Finalize session",
@@ -972,25 +1133,39 @@ fn view_stage_timeline<'a>(
 
     let mut rows = column![].spacing(6);
     for (idx, label) in labels.iter().enumerate() {
-        let marker = if idx < active_idx {
-            text("\u{2713}")
-                .size(appearance::FONT_CAPTION)
-                .font(appearance::bold_font())
-                .style(|t: &Theme| text::Style {
-                    color: Some(t.palette().success),
-                })
+        let marker: Element<'a, Message> = if idx < active_idx {
+            appearance::svg_icon_themed(appearance::Icon::CheckCircle, 13.0, |t: &Theme| {
+                t.palette().success
+            })
+            .into()
         } else if idx == active_idx {
-            text(frame)
-                .size(appearance::FONT_CAPTION)
-                .style(|t: &Theme| text::Style {
-                    color: Some(t.palette().primary),
-                })
+            appearance::svg_icon_spin(
+                appearance::Icon::Loader,
+                13.0,
+                spin_angle,
+                appearance::primary_text,
+            )
+            .into()
         } else {
-            text("\u{25CB}")
-                .size(appearance::FONT_CAPTION)
-                .style(|t: &Theme| text::Style {
-                    color: Some(appearance::muted_text(t)),
-                })
+            container(
+                container(text(""))
+                    .width(5.0)
+                    .height(5.0)
+                    .style(|t: &Theme| container::Style {
+                        background: Some(iced::Background::Color(
+                            t.palette().text.scale_alpha(0.25),
+                        )),
+                        border: iced::Border {
+                            radius: 999.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }),
+            )
+            .width(13.0)
+            .height(13.0)
+            .center(13.0)
+            .into()
         };
 
         let label_text = if idx == active_idx {
@@ -1030,7 +1205,11 @@ fn view_stage_timeline<'a>(
         rows = rows.push(step_row);
     }
 
-    container(rows)
+    let bar = iced::widget::progress_bar(0.0..=5.0, (active_idx + 1) as f32)
+        .girth(4.0)
+        .style(appearance::s_progress_bar);
+
+    container(column![bar, rows].spacing(appearance::SPACE_S))
         .padding([appearance::SPACE_M, appearance::SPACE_M])
         .width(Fill)
         .style(|theme: &Theme| container::Style {

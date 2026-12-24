@@ -380,6 +380,17 @@ impl Signer {
             return Ok(());
         }
 
+        // For Certificate / App Store Connect modes, remove embedded extensions or App Clips
+        // that are not covered by any provided provisioning profile BEFORE signing, so the
+        // main bundle's resource seal stays consistent and iOS won't reject with 0xe8008015.
+        if matches!(
+            self.options.mode,
+            SignerMode::Certificate | SignerMode::AppStoreConnect
+        ) && !self.provisioning_files.is_empty()
+        {
+            self.strip_unmatched_extensions(bundle)?;
+        }
+
         let bundles = bundle.collect_bundles_sorted()?;
 
         let settings = Self::build_base_settings(self.certificate.as_ref())?;
@@ -390,11 +401,11 @@ impl Signer {
 </plist>
 "#.to_string();
 
-        for bundle in &bundles {
-            log::info!("Signing bundle: {}", bundle.bundle_dir().display());
+        for sub_bundle in &bundles {
+            log::info!("Signing bundle: {}", sub_bundle.bundle_dir().display());
             Self::sign_single_bundle(
                 self,
-                bundle,
+                sub_bundle,
                 &self.provisioning_files,
                 settings.clone(),
                 &entitlements_xml,
@@ -409,6 +420,45 @@ impl Signer {
         Ok(())
     }
 
+    fn strip_unmatched_extensions(&self, bundle: &Bundle) -> Result<(), Error> {
+        let mut to_remove = Vec::new();
+        for dir in ["PlugIns", "Extensions", "AppClips", "Watch"] {
+            let Ok(entries) = std::fs::read_dir(bundle.bundle_dir().join(dir)) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let Ok(sub) = Bundle::new(&path) else {
+                    continue;
+                };
+                if !sub.bundle_type().should_have_entitlements() {
+                    continue;
+                }
+                let Some(sub_id) = sub.get_bundle_identifier() else {
+                    continue;
+                };
+                let covered = self
+                    .provisioning_files
+                    .iter()
+                    .any(|prov| prov.matches_bundle_id(&sub_id));
+                if !covered {
+                    log::info!(
+                        "Removing unmatched embedded bundle '{}' ({sub_id}) for profile compatibility",
+                        path.display()
+                    );
+                    to_remove.push(path);
+                }
+            }
+        }
+        for path in to_remove {
+            let _ = std::fs::remove_dir_all(path);
+        }
+        Ok(())
+    }
+
     fn sign_single_bundle(
         &self,
         bundle: &Bundle,
@@ -420,43 +470,49 @@ impl Signer {
             return Ok(());
         }
 
+        // Remove stale code signature directory so old SHA-1 or mismatched seals never remain.
+        let stale_sig = bundle.bundle_dir().join("_CodeSignature");
+        if stale_sig.is_dir() {
+            let _ = std::fs::remove_dir_all(&stale_sig);
+        }
+
         let mut entitlements_xml = entitlements_xml.clone();
 
-        // Only Apps and AppExtensions should have entitlements from provisioning profiles
-        // Dylibs, frameworks, and other components should be signed without entitlements
-        // Skip provisioning profile handling for adhoc signing
+        // Only Apps and AppExtensions should have entitlements from provisioning profiles.
+        // Dylibs, frameworks, and other components should be signed without entitlements.
         if self.options.mode != SignerMode::Adhoc
             && bundle.bundle_type().should_have_entitlements()
             && !provisioning_files.is_empty()
         {
-            let mut matched_prov = None;
-
-            for prov in provisioning_files {
-                if let (Some(bundle_id), Some(team_id)) =
-                    (bundle.get_bundle_identifier(), prov.bundle_id())
-                    && team_id == bundle_id {
-                        matched_prov = Some(prov);
-                        break;
-                    }
-            }
+            let target_id = bundle.get_bundle_identifier();
+            let matched_prov = target_id.as_deref().and_then(|bid| {
+                provisioning_files
+                    .iter()
+                    .find(|prov| prov.bundle_id().as_deref() == Some(bid))
+                    .or_else(|| {
+                        provisioning_files
+                            .iter()
+                            .find(|prov| prov.matches_bundle_id(bid))
+                    })
+            });
 
             if let Some(prov) = matched_prov.or_else(|| provisioning_files.first()) {
                 let mut prov = prov.clone();
 
                 if let Some(bundle_executable) = bundle.get_executable()
-                    && let Some(bundle_id) = bundle.get_bundle_identifier() {
-                        let binary_path = bundle.bundle_dir().join(bundle_executable);
-                        prov.merge_entitlements(binary_path, &bundle_id).ok();
-                    }
+                    && let Some(bundle_id) = target_id.as_deref()
+                {
+                    let binary_path = bundle.bundle_dir().join(bundle_executable);
+                    prov.merge_entitlements(binary_path, bundle_id)?;
+                }
 
                 std::fs::write(
                     bundle.bundle_dir().join("embedded.mobileprovision"),
                     &prov.data,
                 )?;
 
-                if let Ok(ent_xml) = prov.entitlements_as_bytes() {
-                    entitlements_xml = String::from_utf8_lossy(&ent_xml).to_string();
-                }
+                let ent_xml = prov.entitlements_as_bytes()?;
+                entitlements_xml = String::from_utf8_lossy(&ent_xml).to_string();
             }
         }
 
@@ -523,6 +579,64 @@ mod tests {
             assert_eq!(has_url_types(), !remove);
         }
         assert_eq!(bundle.get_bundle_name().as_deref(), Some("Test"));
+
+        std::fs::remove_dir_all(app).unwrap();
+    }
+
+    fn make_synthetic_profile(app_id: &str) -> MobileProvision {
+        let mut ent = plist::Dictionary::new();
+        ent.insert("application-identifier".into(), Value::String(app_id.into()));
+        ent.insert("get-task-allow".into(), Value::Boolean(true));
+        let mut dict = plist::Dictionary::new();
+        dict.insert("Name".into(), Value::String("Test".into()));
+        dict.insert(
+            "ExpirationDate".into(),
+            Value::Date(plist::Date::from(
+                std::time::SystemTime::now() + std::time::Duration::from_secs(86400 * 30),
+            )),
+        );
+        dict.insert("Entitlements".into(), Value::Dictionary(ent));
+        let mut buf = Vec::new();
+        Value::Dictionary(dict).to_writer_xml(&mut buf).unwrap();
+        MobileProvision::load_with_bytes(buf).unwrap()
+    }
+
+    #[test]
+    fn strip_unmatched_extensions_removes_only_uncovered_plugins() {
+        let app = std::env::temp_dir().join(format!("ktool_ext_{}.app", uuid::Uuid::new_v4()));
+        let plugin = app.join("PlugIns").join("Widget.appex");
+        std::fs::create_dir_all(&plugin).unwrap();
+
+        let mut app_plist = plist::Dictionary::new();
+        app_plist.insert("CFBundleIdentifier".into(), "com.example.app".into());
+        Value::Dictionary(app_plist)
+            .to_file_xml(app.join("Info.plist"))
+            .unwrap();
+
+        let mut plugin_plist = plist::Dictionary::new();
+        plugin_plist.insert("CFBundleIdentifier".into(), "com.example.app.widget".into());
+        Value::Dictionary(plugin_plist)
+            .to_file_xml(plugin.join("Info.plist"))
+            .unwrap();
+
+        let bundle = Bundle::new(&app).unwrap();
+
+        let mut wildcard_signer = Signer::new(None, SignerOptions::default());
+        wildcard_signer
+            .provisioning_files
+            .push(make_synthetic_profile("ABCDE12345.com.example.*"));
+        wildcard_signer.strip_unmatched_extensions(&bundle).unwrap();
+        assert!(plugin.exists(), "wildcard profile should keep matching extension");
+
+        let mut explicit_signer = Signer::new(None, SignerOptions::default());
+        explicit_signer
+            .provisioning_files
+            .push(make_synthetic_profile("ABCDE12345.com.example.app"));
+        explicit_signer.strip_unmatched_extensions(&bundle).unwrap();
+        assert!(
+            !plugin.exists(),
+            "explicit single-app profile should remove unmatched extension"
+        );
 
         std::fs::remove_dir_all(app).unwrap();
     }

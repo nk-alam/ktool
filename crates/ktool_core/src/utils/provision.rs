@@ -7,6 +7,26 @@ use plist::{Date, Dictionary, Value};
 
 use super::MachO;
 
+/// Profile distribution kind detected from a `.mobileprovision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileKind {
+    Development,
+    AdHoc,
+    Enterprise,
+    AppStore,
+}
+
+impl std::fmt::Display for ProfileKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Development => write!(f, "Development"),
+            Self::AdHoc => write!(f, "Ad-Hoc"),
+            Self::Enterprise => write!(f, "Enterprise"),
+            Self::AppStore => write!(f, "App Store"),
+        }
+    }
+}
+
 /// Parsed display metadata from a `.mobileprovision` profile.
 #[derive(Debug, Clone)]
 pub struct ProvisionInfo {
@@ -18,6 +38,8 @@ pub struct ProvisionInfo {
     pub is_expired: bool,
     pub allows_all_devices: bool,
     pub provisioned_devices: Vec<String>,
+    pub get_task_allow: bool,
+    pub profile_kind: ProfileKind,
 }
 
 #[derive(Clone)]
@@ -71,7 +93,7 @@ impl MobileProvision {
             .get("ProvisionsAllDevices")
             .and_then(Value::as_boolean)
             .unwrap_or(false);
-        let provisioned_devices = plist
+        let provisioned_devices: Vec<String> = plist
             .get("ProvisionedDevices")
             .and_then(Value::as_array)
             .map(|arr| {
@@ -85,6 +107,20 @@ impl MobileProvision {
         let exp_dt: chrono::DateTime<chrono::Utc> = exp_sys.into();
         let expires_at = exp_dt.format("%Y-%m-%d").to_string();
         let is_expired = exp_dt < chrono::Utc::now();
+        let get_task_allow = self
+            .entitlements
+            .get("get-task-allow")
+            .and_then(Value::as_boolean)
+            .unwrap_or(false);
+        let profile_kind = if allows_all_devices {
+            ProfileKind::Enterprise
+        } else if get_task_allow {
+            ProfileKind::Development
+        } else if !provisioned_devices.is_empty() {
+            ProfileKind::AdHoc
+        } else {
+            ProfileKind::AppStore
+        };
 
         Ok(ProvisionInfo {
             name,
@@ -95,14 +131,32 @@ impl MobileProvision {
             is_expired,
             allows_all_devices,
             provisioned_devices,
+            get_task_allow,
+            profile_kind,
         })
+    }
+
+    /// Returns true if this provisioning profile authorizes `bundle_id`.
+    /// Handles exact IDs, `*`, and prefix wildcards like `com.example.*`.
+    pub fn matches_bundle_id(&self, bundle_id: &str) -> bool {
+        let Some(profile_app_id) = self.bundle_id() else {
+            return true;
+        };
+        if profile_app_id == "*" {
+            return true;
+        }
+        if let Some(prefix) = profile_app_id.strip_suffix(".*") {
+            return bundle_id == prefix || bundle_id.starts_with(&format!("{prefix}."));
+        }
+        profile_app_id == bundle_id
     }
 
     pub fn allows_device(&self, udid: &str) -> bool {
         self.inspect()
             .map(|info| {
                 info.allows_all_devices
-                    || info.provisioned_devices.is_empty()
+                    || (info.profile_kind != ProfileKind::AppStore
+                        && info.provisioned_devices.is_empty())
                     || info
                         .provisioned_devices
                         .iter()
@@ -146,26 +200,41 @@ impl MobileProvision {
         binary_path: PathBuf,
         new_application_id: &str,
     ) -> Result<(), Error> {
-        let macho = MachO::new(&binary_path)?;
-        let binary_entitlements = macho
-            .entitlements()
-            .clone()
-            .ok_or(Error::ProvisioningEntitlementsUnknown)?;
+        // Unsigned, stripped, or minimal binaries may have no existing entitlements dict.
+        // We MUST still expand wildcard `application-identifier` values so we never sign
+        // a literal `*` into the Mach-O (which always triggers iOS error 0xe8008016).
+        let binary_entitlements = MachO::new(&binary_path)
+            .ok()
+            .and_then(|m| m.entitlements().clone())
+            .unwrap_or_default();
 
         // Keychain access groups must use the profile's App ID Prefix (the prefix of
         // `application-identifier`), NOT `com.apple.developer.team-identifier`, because
         // Enterprise/legacy Apple accounts frequently have different values for the two.
-        let prefix = self.app_id_prefix().or_else(|| {
-            self.entitlements
-                .get("com.apple.developer.team-identifier")
-                .and_then(Value::as_string)
-                .map(|s| s.to_owned())
-        });
+        let root_team_id = Self::extract_plist_dict(&self.data)
+            .ok()
+            .and_then(|plist| {
+                plist
+                    .get("TeamIdentifier")
+                    .and_then(Value::as_array)
+                    .and_then(|arr| arr.first())
+                    .and_then(Value::as_string)
+                    .map(str::to_string)
+            })
+            .or_else(|| {
+                self.entitlements
+                    .get("com.apple.developer.team-identifier")
+                    .and_then(Value::as_string)
+                    .map(str::to_string)
+            });
 
-        crate::utils::merge_entitlements(
+        let prefix = self.app_id_prefix().or_else(|| root_team_id.clone());
+
+        crate::utils::merge_entitlements_with_team(
             &mut self.entitlements,
             &binary_entitlements,
             &prefix,
+            &root_team_id,
             &Some(new_application_id.to_string()),
         );
 
@@ -229,5 +298,116 @@ impl MobileProvision {
             entitlements?,
             expiration_date.ok_or(Error::ProvisioningEntitlementsUnknown)?,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_profile(
+        app_id: &str,
+        get_task_allow: bool,
+        all_devices: bool,
+        udids: &[&str],
+    ) -> MobileProvision {
+        let mut ent = Dictionary::new();
+        ent.insert("application-identifier".into(), Value::String(app_id.into()));
+        ent.insert("get-task-allow".into(), Value::Boolean(get_task_allow));
+        ent.insert(
+            "keychain-access-groups".into(),
+            Value::Array(vec![Value::String("ABCDE12345.*".into())]),
+        );
+
+        let mut dict = Dictionary::new();
+        dict.insert("Name".into(), Value::String("Test Profile".into()));
+        dict.insert(
+            "TeamIdentifier".into(),
+            Value::Array(vec![Value::String("TEAM999999".into())]),
+        );
+        dict.insert("ProvisionsAllDevices".into(), Value::Boolean(all_devices));
+        if !udids.is_empty() {
+            dict.insert(
+                "ProvisionedDevices".into(),
+                Value::Array(udids.iter().map(|u| Value::String((*u).into())).collect()),
+            );
+        }
+        dict.insert(
+            "ExpirationDate".into(),
+            Value::Date(Date::from(std::time::SystemTime::now() + std::time::Duration::from_secs(86400 * 30))),
+        );
+        dict.insert("Entitlements".into(), Value::Dictionary(ent));
+
+        let mut buf = Vec::new();
+        Value::Dictionary(dict).to_writer_xml(&mut buf).unwrap();
+        MobileProvision::load_with_bytes(buf).unwrap()
+    }
+
+    #[test]
+    fn matches_bundle_id_supports_exact_star_and_prefix() {
+        let exact = sample_profile("ABCDE12345.com.example.app", true, false, &["00008110"]);
+        assert!(exact.matches_bundle_id("com.example.app"));
+        assert!(!exact.matches_bundle_id("com.example.app.widget"));
+
+        let star = sample_profile("ABCDE12345.*", true, false, &["00008110"]);
+        assert!(star.matches_bundle_id("com.anything.here"));
+
+        let prefix = sample_profile("ABCDE12345.com.example.*", true, false, &["00008110"]);
+        assert!(prefix.matches_bundle_id("com.example"));
+        assert!(prefix.matches_bundle_id("com.example.app"));
+        assert!(prefix.matches_bundle_id("com.example.app.widget"));
+        assert!(!prefix.matches_bundle_id("com.example2.app"));
+    }
+
+    #[test]
+    fn detects_profile_kinds_and_blocks_app_store_usb_install() {
+        let dev = sample_profile("ABCDE12345.*", true, false, &["UDID-1"]);
+        assert_eq!(dev.inspect().unwrap().profile_kind, ProfileKind::Development);
+        assert!(dev.allows_device("UDID-1"));
+        assert!(!dev.allows_device("UDID-2"));
+
+        let adhoc = sample_profile("ABCDE12345.*", false, false, &["UDID-1"]);
+        assert_eq!(adhoc.inspect().unwrap().profile_kind, ProfileKind::AdHoc);
+        assert!(adhoc.allows_device("UDID-1"));
+        assert!(!adhoc.allows_device("UDID-2"));
+
+        let ent = sample_profile("ABCDE12345.*", false, true, &[]);
+        assert_eq!(ent.inspect().unwrap().profile_kind, ProfileKind::Enterprise);
+        assert!(ent.allows_device("ANY-UDID"));
+
+        let app_store = sample_profile("ABCDE12345.com.example.app", false, false, &[]);
+        assert_eq!(
+            app_store.inspect().unwrap().profile_kind,
+            ProfileKind::AppStore
+        );
+        assert!(!app_store.allows_device("ANY-UDID"));
+    }
+
+    #[test]
+    fn merge_entitlements_expands_wildcard_even_without_binary_entitlements() {
+        let mut prov = sample_profile("ABCDE12345.*", true, false, &["UDID-1"]);
+        prov.merge_entitlements(PathBuf::from("/nonexistent/binary"), "com.example.demo")
+            .unwrap();
+        assert_eq!(
+            prov.entitlements()
+                .get("application-identifier")
+                .and_then(Value::as_string),
+            Some("ABCDE12345.com.example.demo")
+        );
+        assert_eq!(
+            prov.entitlements()
+                .get("com.apple.developer.team-identifier")
+                .and_then(Value::as_string),
+            Some("TEAM999999")
+        );
+        let groups = prov
+            .entitlements()
+            .get("keychain-access-groups")
+            .and_then(Value::as_array)
+            .unwrap();
+        assert_eq!(
+            groups,
+            &vec![Value::String("ABCDE12345.com.example.demo".into())]
+        );
     }
 }

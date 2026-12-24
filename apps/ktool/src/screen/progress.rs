@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex, mpsc};
 
-use iced::widget::{button, column, container, row, scrollable, text};
-use iced::{Center, Element, Length::Fill, Task, Theme};
+use iced::widget::{button, column, container, row, scrollable, stack, text};
+use iced::{Alignment, Center, Element, Length::Fill, Task, Theme};
 use rust_i18n::t;
 
 use super::components;
-use crate::appearance;
+use crate::appearance::{self, Icon, RingState};
 use crate::screen::install_error;
 use crate::subscriptions::{InstallEvent, InstallOutcome, InstallStep};
 
@@ -144,53 +144,53 @@ impl ProgressScreen {
         }
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, spin_angle: f32) -> Element<'_, Message> {
         match &self.result {
             Some(Ok(outcome)) => self.view_success(outcome),
             Some(Err(err)) => self.view_failure(err),
-            None => self.view_running(),
+            None => self.view_running(spin_angle),
         }
     }
 
-    fn view_running(&self) -> Element<'_, Message> {
+    fn view_running(&self, spin_angle: f32) -> Element<'_, Message> {
         let title = if self.ctx.export {
-            text(t!("progress_title_export", app = self.ctx.app_name.clone()))
-                .font(appearance::bold_font())
-                .size(appearance::THEME_FONT_SIZE_HEADING)
+            format!("Exporting {}", self.ctx.app_name)
         } else {
             let device = self.ctx.device_name.clone().unwrap_or_default();
-            text(t!(
-                "progress_title_install",
-                app = self.ctx.app_name.clone(),
-                device = device
-            ))
-            .font(appearance::bold_font())
-            .size(appearance::THEME_FONT_SIZE_HEADING)
+            format!("Installing {}", self.ctx.app_name)
+                + if device.is_empty() { "" } else { " → " }
+                + &device
         };
 
-        let progress_bar = iced::widget::progress_bar(0.0..=100.0, self.percent as f32)
-            .style(appearance::s_progress_bar);
+        let frac = (self.percent as f32 / 100.0).clamp(0.0, 1.0);
+        let ring = stack![
+            appearance::progress_ring(116.0, 6.0, RingState::Progress(frac), spin_angle),
+            container(
+                text(format!("{}%", self.percent.clamp(0, 100)))
+                    .font(appearance::bold_font())
+                    .size(22.0),
+            )
+            .width(116.0)
+            .height(116.0)
+            .center(116.0),
+        ];
 
         let mut content = column![
-            center_x(title),
-            progress_bar,
-            center_x(self.view_step_list()),
+            center_x(ring),
+            center_x(
+                text(title)
+                    .font(appearance::bold_font())
+                    .size(appearance::THEME_FONT_SIZE_HEADING),
+            ),
+            center_x(components::card(self.view_step_list(spin_angle))),
         ]
         .spacing(appearance::SPACE_L);
 
         if !self.ctx.export {
-            content = content.push(center_x(
-                text(t!("progress_keep_connected"))
-                    .size(appearance::FONT_CAPTION)
-                    .style(|theme: &Theme| text::Style {
-                        color: Some(appearance::muted_text(theme)),
-                    }),
-            ));
+            content = content.push(center_x(hint_text("Keep device connected and unlocked")));
         }
 
-        content = content.push(center_x(self.view_back_button()));
-
-        container(container(content).max_width(appearance::CONTENT_MAX_WIDTH).width(Fill))
+        container(container(content).max_width(480.0).width(Fill))
             .width(Fill)
             .height(Fill)
             .padding(appearance::SPACE_XL)
@@ -202,17 +202,23 @@ impl ProgressScreen {
         let kind = install_error::classify(err);
         let (title, hint) = install_error::title_and_hint(kind);
 
+        let ring = appearance::progress_ring(88.0, 5.0, RingState::Failed, 0.0);
+
         // The raw error is selectable and copyable; it wraps inside the card.
         let error_card = components::card(
             column![
                 text(title)
                     .font(appearance::bold_font())
-                    .size(appearance::FONT_SUBHEAD),
+                    .size(appearance::FONT_SUBHEAD)
+                    .style(|theme: &Theme| text::Style {
+                        color: Some(appearance::danger_text(theme)),
+                    }),
                 text(hint)
                     .size(appearance::FONT_CAPTION)
                     .style(|theme: &Theme| text::Style {
                         color: Some(appearance::muted_text(theme)),
                     }),
+                components::divider(),
                 components::copyable_error(err.to_string(), appearance::FONT_CAPTION),
             ]
             .spacing(appearance::SPACE_S)
@@ -228,26 +234,38 @@ impl ProgressScreen {
         );
 
         let mut buttons = row![
-            button(text(t!("progress_copy_error")))
-                .on_press(Message::CopyError)
-                .style(appearance::s_button),
-            button(text(t!("progress_back_to_options")))
-                .on_press(Message::Back)
-                .style(if retry_futile {
-                    appearance::p_button
-                } else {
-                    appearance::s_button
-                }),
-            button(text(t!("progress_retry")))
-                .on_press(Message::Retry)
-                .style(if retry_futile {
-                    appearance::s_button
-                } else {
-                    appearance::p_button
-                }),
+            button(appearance::icon_label(
+                Icon::Copy,
+                "Copy Error",
+                14.0,
+            ))
+            .on_press(Message::CopyError)
+            .style(appearance::s_button),
+            button(appearance::icon_label(
+                Icon::ChevronLeft,
+                t!("back").to_string(),
+                14.0,
+            ))
+            .on_press(Message::Back)
+            .style(if retry_futile {
+                appearance::p_button
+            } else {
+                appearance::s_button
+            }),
+            button(appearance::icon_label_light(
+                Icon::Refresh,
+                t!("progress_retry").to_string(),
+                14.0,
+            ))
+            .on_press(Message::Retry)
+            .style(if retry_futile {
+                appearance::s_button
+            } else {
+                appearance::p_button
+            }),
         ]
-        .spacing(appearance::SPACE_M)
-        .align_y(iced::Alignment::Center);
+        .spacing(appearance::SPACE_S)
+        .align_y(Alignment::Center);
 
         if kind == install_error::InstallErrorKind::SessionExpired {
             buttons = buttons.push(
@@ -257,20 +275,21 @@ impl ProgressScreen {
             );
         }
 
-        // The failure content grows with the error text, so it scrolls; the
-        // card and its buttons stay centered horizontally.
+        let buttons = buttons.wrap();
+
         scrollable(
             container(
                 container(
                     column![
-                        center_x(self.view_step_list()),
+                        center_x(ring),
+                        center_x(self.view_step_list(0.0)),
                         error_card,
                         center_x(buttons),
                     ]
                     .spacing(appearance::SPACE_L),
                 )
                 .width(Fill)
-                .max_width(appearance::CONTENT_MAX_WIDTH)
+                .max_width(640.0)
                 .padding(appearance::SPACE_XL),
             )
             .center_x(Fill),
@@ -283,38 +302,42 @@ impl ProgressScreen {
     }
 
     fn view_success<'a>(&'a self, outcome: &'a InstallOutcome) -> Element<'a, Message> {
+        let ring = appearance::progress_ring(96.0, 5.5, RingState::Success, 0.0);
+
         match outcome {
             InstallOutcome::Installed => {
                 let device = self.ctx.device_name.clone().unwrap_or_default();
-                let title = text(t!(
-                    "progress_done_install",
-                    app = self.ctx.app_name.clone(),
-                    device = device
-                ))
+                let title = text(if device.is_empty() {
+                    format!("{} installed", self.ctx.app_name)
+                } else {
+                    format!("{} installed on {device}", self.ctx.app_name)
+                })
                 .font(appearance::bold_font())
                 .size(appearance::THEME_FONT_SIZE_HEADING);
 
-                let mut card_content = column![center_x(title)].spacing(appearance::SPACE_S);
+                let mut card_content = column![center_x(ring), center_x(title)].spacing(appearance::SPACE_S);
 
                 if self.ctx.apple_id_signing {
                     card_content = card_content
-                        .push(center_x(hint_text(t!("progress_done_trust_hint"))))
-                        .push(center_x(hint_text(t!("progress_done_expiry"))))
+                        .push(center_x(hint_text("First launch: Settings › General › VPN & Device Management › Trust")))
                         .push(center_x(if self.ctx.auto_refresh {
-                            hint_text(t!("progress_done_refresh_on"))
+                            hint_text("Auto-refresh active (7-day expiry).")
                         } else {
-                            hint_text(t!("progress_done_refresh_off"))
+                            hint_text("Free Apple ID apps expire after 7 days.")
                         }));
                 }
 
                 let mut buttons = row![
-                    button(text(t!("progress_install_another")))
-                        .on_press(Message::InstallAnother)
-                        .style(appearance::p_button),
+                    button(appearance::icon_label_light(
+                        Icon::Plus,
+                        "Install Another",
+                        14.0,
+                    ))
+                    .on_press(Message::InstallAnother)
+                    .style(appearance::p_button),
                 ]
-                .spacing(appearance::SPACE_M)
-                .align_y(iced::Alignment::Center);
-                // Only apps saved for auto-refresh are listed in My Apps.
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center);
                 if self.ctx.apple_id_signing && self.ctx.auto_refresh {
                     buttons = buttons.push(
                         button(text(t!("progress_view_in_my_apps")))
@@ -329,8 +352,12 @@ impl ProgressScreen {
                 );
 
                 container(
-                    column![components::card(card_content.into()), center_x(buttons),]
-                        .spacing(appearance::SPACE_L),
+                    container(
+                        column![components::card(card_content.into()), center_x(buttons)]
+                            .spacing(appearance::SPACE_L),
+                    )
+                    .max_width(520.0)
+                    .width(Fill),
                 )
                 .width(Fill)
                 .height(Fill)
@@ -343,7 +370,7 @@ impl ProgressScreen {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("package.ipa");
-                let title = text(t!("progress_saved_file", file = file_name))
+                let title = text(format!("Saved {file_name}"))
                     .font(appearance::bold_font())
                     .size(appearance::THEME_FONT_SIZE_HEADING);
 
@@ -355,29 +382,42 @@ impl ProgressScreen {
                     });
 
                 let buttons = row![
-                    button(text(t!("progress_show_in_folder")))
-                        .on_press(Message::ShowInFolder)
-                        .style(appearance::s_button),
-                    button(text(t!("progress_install_another")))
-                        .on_press(Message::InstallAnother)
-                        .style(appearance::p_button),
+                    button(appearance::icon_label(
+                        Icon::Folder,
+                        t!("progress_show_in_folder").to_string(),
+                        14.0,
+                    ))
+                    .on_press(Message::ShowInFolder)
+                    .style(appearance::s_button),
+                    button(appearance::icon_label_light(
+                        Icon::Plus,
+                        "Install Another",
+                        14.0,
+                    ))
+                    .on_press(Message::InstallAnother)
+                    .style(appearance::p_button),
                     button(text(t!("progress_done")))
                         .on_press(Message::Done)
                         .style(appearance::s_button),
                 ]
-                .spacing(appearance::SPACE_M)
-                .align_y(iced::Alignment::Center);
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center)
+                .wrap();
 
                 container(
-                    column![
-                        components::card(
-                            column![center_x(title), center_x(path_text)]
-                                .spacing(appearance::SPACE_S)
-                                .into()
-                        ),
-                        center_x(buttons),
-                    ]
-                    .spacing(appearance::SPACE_L),
+                    container(
+                        column![
+                            components::card(
+                                column![center_x(ring), center_x(title), center_x(path_text)]
+                                    .spacing(appearance::SPACE_S)
+                                    .into(),
+                            ),
+                            center_x(buttons),
+                        ]
+                        .spacing(appearance::SPACE_L),
+                    )
+                    .max_width(520.0)
+                    .width(Fill),
                 )
                 .width(Fill)
                 .height(Fill)
@@ -385,14 +425,11 @@ impl ProgressScreen {
                 .center(Fill)
                 .into()
             }
-            InstallOutcome::ExportCancelled => {
-                // Handled by the root: restores installer + info banner.
-                column![text("")].into()
-            }
+            InstallOutcome::ExportCancelled => column![text("")].into(),
         }
     }
 
-    fn view_step_list(&self) -> Element<'_, Message> {
+    fn view_step_list(&self, spin_angle: f32) -> Element<'_, Message> {
         let steps = step_list(&self.ctx);
         let has_error = matches!(&self.result, Some(Err(_)));
 
@@ -401,62 +438,71 @@ impl ProgressScreen {
             let completed = self.completed.contains(&step);
             let current = self.current_step == Some(step);
 
-            let (marker, marker_color): (&str, Option<fn(&Theme) -> iced::Color>) = if completed {
-                ("✓", Some(|theme| theme.palette().success))
+            let marker: Element<'_, Message> = if completed {
+                appearance::svg_icon_themed(Icon::CheckCircle, 15.0, |theme: &Theme| {
+                    theme.palette().success
+                })
+                .into()
             } else if current {
                 if has_error {
-                    ("✕", Some(|theme| theme.palette().danger))
+                    appearance::svg_icon_themed(Icon::X, 15.0, appearance::danger_text).into()
                 } else {
-                    ("•", Some(|theme| theme.palette().primary))
+                    appearance::svg_icon_spin(
+                        Icon::Loader,
+                        15.0,
+                        spin_angle,
+                        appearance::primary_text,
+                    )
+                    .into()
                 }
             } else {
-                ("○", Some(|theme| theme.palette().text.scale_alpha(0.4)))
+                container(
+                    container(text(""))
+                        .width(6.0)
+                        .height(6.0)
+                        .style(|theme: &Theme| container::Style {
+                            background: Some(iced::Background::Color(
+                                theme.palette().text.scale_alpha(0.22),
+                            )),
+                            border: iced::Border {
+                                radius: 999.0.into(),
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        }),
+                )
+                .width(15.0)
+                .height(15.0)
+                .center(15.0)
+                .into()
             };
 
-            let mut marker_text = text(marker).size(appearance::FONT_BODY);
-            if let Some(f) = marker_color {
-                marker_text = marker_text.style(move |theme: &Theme| text::Style {
-                    color: Some(f(theme)),
-                });
-            }
-
-            // Completed steps keep the normal text color, the current step is
-            // highlighted, pending steps are muted.
-            let label_color: Option<fn(&Theme) -> iced::Color> = if current && !has_error {
-                Some(|theme| theme.palette().primary)
+            let label = if current && !has_error {
+                text(step_label(step))
+                    .font(appearance::bold_font())
+                    .size(appearance::FONT_CAPTION)
+                    .style(|theme: &Theme| text::Style {
+                        color: Some(appearance::primary_text(theme)),
+                    })
             } else if completed {
-                None
+                text(step_label(step)).size(appearance::FONT_CAPTION)
             } else {
-                Some(appearance::muted_text)
+                text(step_label(step))
+                    .size(appearance::FONT_CAPTION)
+                    .style(|theme: &Theme| text::Style {
+                        color: Some(appearance::muted_text(theme)),
+                    })
             };
-
-            let mut label = text(step_label(step)).size(appearance::FONT_BODY);
-            if let Some(f) = label_color {
-                label = label.style(move |theme: &Theme| text::Style {
-                    color: Some(f(theme)),
-                });
-            }
 
             rows.push(
-                row![marker_text, label]
+                row![marker, label]
                     .spacing(appearance::SPACE_S)
-                    .align_y(iced::Alignment::Center)
+                    .align_y(Alignment::Center)
                     .into(),
             );
         }
 
-        column(rows).spacing(appearance::SPACE_XS).into()
-    }
-
-    fn view_back_button(&self) -> Element<'_, Message> {
-        button(appearance::icon_label(
-            appearance::Icon::ChevronLeft,
-            t!("back").to_string(),
-            15.0,
-        ))
-        .on_press_maybe((!self.is_installing).then_some(Message::Back))
-        .style(appearance::s_button)
-        .into()
+        column(rows).spacing(appearance::SPACE_S).into()
     }
 }
 

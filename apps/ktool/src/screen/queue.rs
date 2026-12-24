@@ -240,9 +240,9 @@ impl QueueScreen {
         Task::none()
     }
 
-    pub fn view(&self, devices: Vec<(String, String)>) -> Element<'_, Message> {
+    pub fn view(&self, devices: Vec<(String, String)>, spin_angle: f32) -> Element<'_, Message> {
         if self.has_started() {
-            self.view_jobs()
+            self.view_jobs(spin_angle)
         } else {
             self.view_setup(devices)
         }
@@ -291,9 +291,13 @@ impl QueueScreen {
             components::card(
                 column![
                     components::list(rows.collect()),
-                    button(text(t!("queue_add")))
-                        .on_press(Message::AddFiles)
-                        .style(appearance::s_button),
+                    button(appearance::icon_label(
+                        appearance::Icon::Plus,
+                        t!("queue_add").to_string(),
+                        14.0,
+                    ))
+                    .on_press(Message::AddFiles)
+                    .style(appearance::s_button),
                 ]
                 .spacing(appearance::SPACE_M)
                 .into(),
@@ -342,24 +346,60 @@ impl QueueScreen {
         )
     }
 
-    fn view_jobs(&self) -> Element<'_, Message> {
+    fn view_jobs(&self, spin_angle: f32) -> Element<'_, Message> {
         let rows = self.jobs.iter().map(|(job, state)| {
-            let (kind, label) = match state {
-                JobState::Waiting => (StatusKind::Neutral, t!("queue_waiting").to_string()),
-                JobState::Running(percent) => (StatusKind::Info, format!("{percent}%")),
-                JobState::Done => (StatusKind::Ok, t!("progress_done").to_string()),
-                JobState::Skipped => (
-                    StatusKind::Neutral,
-                    t!("login_error_cancelled").to_string(),
-                ),
-                JobState::Failed(_) => (StatusKind::Danger, t!("queue_failed").to_string()),
-            };
+            let (kind, label, leading): (StatusKind, String, Option<Element<'_, Message>>) =
+                match state {
+                    JobState::Waiting => (StatusKind::Neutral, t!("queue_waiting").to_string(), None),
+                    JobState::Running(percent) => (
+                        StatusKind::Info,
+                        format!("{percent}%"),
+                        Some(
+                            appearance::svg_icon_spin(
+                                appearance::Icon::Loader,
+                                15.0,
+                                spin_angle,
+                                appearance::primary_text,
+                            )
+                            .into(),
+                        ),
+                    ),
+                    JobState::Done => (
+                        StatusKind::Ok,
+                        t!("progress_done").to_string(),
+                        Some(
+                            appearance::svg_icon_themed(
+                                appearance::Icon::CheckCircle,
+                                15.0,
+                                |t: &iced::Theme| t.palette().success,
+                            )
+                            .into(),
+                        ),
+                    ),
+                    JobState::Skipped => (
+                        StatusKind::Neutral,
+                        t!("login_error_cancelled").to_string(),
+                        None,
+                    ),
+                    JobState::Failed(_) => (
+                        StatusKind::Danger,
+                        t!("queue_failed").to_string(),
+                        Some(
+                            appearance::svg_icon_themed(
+                                appearance::Icon::AlertTriangle,
+                                15.0,
+                                appearance::danger_text,
+                            )
+                            .into(),
+                        ),
+                    ),
+                };
             let device = match (&job.device, job.options.install_mode) {
                 (Some(device), SignerInstallMode::Install) => device.name.clone(),
                 _ => t!("options_install_mode_export").to_string(),
             };
             let mut content = column![components::list_row(
-                None,
+                leading,
                 app_name(Some(&job.package), &job.options),
                 Some(device),
                 Some(components::status_pill(kind, label)),
@@ -386,10 +426,14 @@ impl QueueScreen {
             let (done, total) = self.summary();
             if done < total {
                 actions.push(
-                    button(text(t!("queue_retry")))
-                        .on_press(Message::RetryFailed)
-                        .style(appearance::s_button)
-                        .into(),
+                    button(appearance::icon_label(
+                        appearance::Icon::Refresh,
+                        t!("queue_retry").to_string(),
+                        14.0,
+                    ))
+                    .on_press(Message::RetryFailed)
+                    .style(appearance::s_button)
+                    .into(),
                 );
             }
             actions.push(
@@ -402,10 +446,12 @@ impl QueueScreen {
         components::page(
             t!("queue_title").to_string(),
             self.running
-                .then(|| t!("progress_keep_connected").to_string()),
+                .then(|| "Keep device connected".to_string()),
             actions,
             column![
-                progress_bar(0.0..=100.0, self.percent() as f32),
+                progress_bar(0.0..=100.0, self.percent() as f32)
+                    .girth(6.0)
+                    .style(appearance::s_progress_bar),
                 components::card(components::list(rows.collect())),
             ]
             .spacing(appearance::SPACE_L)

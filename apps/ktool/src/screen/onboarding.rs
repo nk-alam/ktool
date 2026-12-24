@@ -29,8 +29,6 @@ pub enum Message {
     SetupCredentials,
     /// Skip sign-in completely to use Ad-Hoc, Direct Install, or Export mode.
     SkipSignIn,
-    /// Opens Apple's portal in the browser so users can sign in with iPhone (passkey) for .p8/.p12.
-    OpenApplePortal,
     /// Handled by the root, which owns the reset confirmation dialog.
     ResetAnisette,
     Login(login::Message),
@@ -198,10 +196,6 @@ impl OnboardingScreen {
                 }
                 Task::none()
             }
-            Message::OpenApplePortal => {
-                let _ = open::that("https://appstoreconnect.apple.com/access/integrations/api");
-                Task::none()
-            }
             Message::GetStarted => {
                 self.step = Step::SignIn;
                 Task::none()
@@ -293,17 +287,7 @@ impl OnboardingScreen {
         let mut card_content = column![].spacing(appearance::SPACE_L);
 
         if let Some(n) = step_indicator {
-            card_content = card_content.push(
-                container(
-                    text(t!("onboarding_step_indicator", current = n, total = 3))
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &iced::Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
-                        }),
-                )
-                .width(Fill)
-                .align_x(Alignment::Center),
-            );
+            card_content = card_content.push(appearance::step_dots(n - 1, 3));
         }
 
         card_content = card_content.push(step_content);
@@ -320,7 +304,7 @@ impl OnboardingScreen {
     }
 
     fn view_welcome(&self) -> Element<'_, Message> {
-        let logo = container(appearance::app_logo_el(60.0))
+        let logo = container(appearance::app_logo_el(56.0))
             .width(Fill)
             .center_x(Fill);
 
@@ -330,149 +314,137 @@ impl OnboardingScreen {
             .width(Fill)
             .align_x(iced::alignment::Horizontal::Center);
 
-        let subtitle = text("Choose how you want to sign iOS apps. No Apple ID login is required.")
-            .size(appearance::FONT_BODY)
+        let subtitle = text("Sign in with your Apple ID to sign and install apps.")
+            .size(appearance::FONT_CAPTION)
             .width(Fill)
             .align_x(iced::alignment::Horizontal::Center)
             .style(|theme: &iced::Theme| text::Style {
                 color: Some(appearance::muted_text(theme)),
             });
 
-        let browser_btn = button(
+        // Primary #1 option: Apple ID (direct or browser loopback).
+        let apple_primary = button(
             row![
-                appearance::svg_icon_color(appearance::Icon::Globe, 18.0, iced::Color::WHITE),
+                appearance::svg_icon_color(appearance::Icon::User, 17.0, iced::Color::WHITE),
                 column![
-                    text("Continue with Browser")
+                    text("Sign in with Apple ID")
                         .font(appearance::bold_font())
-                        .size(appearance::FONT_BODY),
-                    text("Real-time loopback · supports Sign in with iPhone for .p8 / .p12")
-                        .size(appearance::FONT_CAPTION),
-                ]
-                .spacing(2)
-                .width(Fill),
-            ]
-            .spacing(appearance::SPACE_M)
-            .align_y(iced::Alignment::Center),
-        )
-        .on_press(Message::StartBrowserAuth)
-        .padding([appearance::SPACE_M, appearance::SPACE_L])
-        .width(Fill)
-        .style(appearance::p_button);
-
-        let apple_id_btn = button(
-            row![
-                appearance::svg_icon_themed(
-                    appearance::Icon::User,
-                    18.0,
-                    appearance::primary_text,
-                ),
-                column![
-                    text("Sign in with Apple ID directly")
-                        .font(appearance::bold_font())
-                        .size(appearance::FONT_BODY),
-                    text("Free (7-day) or Paid · live progress · SMS / Voice / Device 2FA")
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &iced::Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
+                        .size(appearance::FONT_BODY)
+                        .style(|_| text::Style {
+                            color: Some(iced::Color::WHITE),
+                        }),
+                    text("Recommended · Free or paid developer account")
+                        .size(11.0)
+                        .style(|_| text::Style {
+                            color: Some(iced::Color::WHITE.scale_alpha(0.85)),
                         }),
                 ]
-                .spacing(2)
+                .spacing(1)
                 .width(Fill),
+                appearance::svg_icon_color(
+                    appearance::Icon::ChevronRight,
+                    15.0,
+                    iced::Color::WHITE.scale_alpha(0.9),
+                ),
             ]
             .spacing(appearance::SPACE_M)
-            .align_y(iced::Alignment::Center),
+            .align_y(Alignment::Center),
         )
         .on_press(Message::GetStarted)
         .padding([appearance::SPACE_M, appearance::SPACE_L])
         .width(Fill)
-        .style(appearance::s_button);
+        .style(appearance::p_button);
 
-        let cert_btn = button(
-            row![
-                appearance::svg_icon_themed(
-                    appearance::Icon::ShieldCheck,
-                    18.0,
-                    appearance::primary_text,
-                ),
-                column![
-                    text("Certificate (.p12) or ASC API (.p8)")
-                        .font(appearance::bold_font())
-                        .size(appearance::FONT_BODY),
-                    text("No Apple ID password, no 2FA, no Anisette needed")
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &iced::Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
-                        }),
+        let browser_secondary = button(
+            container(
+                row![
+                    appearance::svg_icon_themed(
+                        appearance::Icon::Globe,
+                        15.0,
+                        appearance::primary_text,
+                    ),
+                    text("Continue in Browser (Apple ID / .p8 / .p12) \u{2197}")
+                        .size(appearance::FONT_CAPTION),
                 ]
-                .spacing(2)
-                .width(Fill),
-            ]
-            .spacing(appearance::SPACE_M)
-            .align_y(iced::Alignment::Center),
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center),
+            )
+            .width(Fill)
+            .center_x(Fill),
         )
-        .on_press(Message::SetupCredentials)
-        .padding([appearance::SPACE_M, appearance::SPACE_L])
+        .on_press(Message::StartBrowserAuth)
+        .padding([appearance::SPACE_S + 2.0, appearance::SPACE_M])
         .width(Fill)
         .style(appearance::s_button);
 
-        let skip_btn = button(
-            row![
-                appearance::svg_icon_themed(
-                    appearance::Icon::Package,
-                    18.0,
-                    appearance::muted_text,
-                ),
-                column![
-                    text("Skip for now — Ad-Hoc / Direct Install")
-                        .font(appearance::bold_font())
-                        .size(appearance::FONT_BODY),
-                    text("Sign ad-hoc, export IPAs, or install pre-signed apps")
-                        .size(appearance::FONT_CAPTION)
-                        .style(|theme: &iced::Theme| text::Style {
-                            color: Some(appearance::muted_text(theme)),
-                        }),
-                ]
-                .spacing(2)
-                .width(Fill),
-            ]
-            .spacing(appearance::SPACE_M)
-            .align_y(iced::Alignment::Center),
-        )
-        .on_press(Message::SkipSignIn)
-        .padding([appearance::SPACE_M, appearance::SPACE_L])
-        .width(Fill)
-        .style(appearance::s_button);
-
-        let portal_hint = button(
-            row![
-                text("Use Sign in with iPhone on Apple Developer Portal")
-                    .size(appearance::FONT_CAPTION),
-                appearance::svg_icon_themed(
-                    appearance::Icon::ExternalLink,
-                    12.0,
-                    appearance::primary_text,
-                ),
-            ]
-            .spacing(appearance::SPACE_XS)
-            .align_y(iced::Alignment::Center),
-        )
-        .on_press(Message::OpenApplePortal)
-        .padding(0)
-        .style(appearance::link_button);
-
-        column![
-            logo,
-            heading,
-            subtitle,
-            browser_btn,
-            apple_id_btn,
-            cert_btn,
-            skip_btn,
-            portal_hint
+        let divider_row = row![
+            components::divider(),
+            text("Optional")
+                .size(11.0)
+                .style(|theme: &iced::Theme| text::Style {
+                    color: Some(appearance::muted_text(theme)),
+                }),
+            components::divider(),
         ]
-        .spacing(appearance::SPACE_M)
-        .align_x(Alignment::Center)
-        .into()
+        .spacing(appearance::SPACE_S)
+        .align_y(Alignment::Center)
+        .width(Fill);
+
+        let optional_card = |icon: appearance::Icon, title: &'static str, sub: &'static str, msg: Message| {
+            button(
+                row![
+                    appearance::icon_badge(icon, 32.0, 15.0, appearance::muted_text),
+                    column![
+                        text(title)
+                            .font(appearance::bold_font())
+                            .size(appearance::FONT_CAPTION),
+                        text(sub)
+                            .size(11.0)
+                            .style(|theme: &iced::Theme| text::Style {
+                                color: Some(appearance::muted_text(theme)),
+                            }),
+                    ]
+                    .spacing(1)
+                    .width(Fill),
+                    appearance::svg_icon_themed(
+                        appearance::Icon::ChevronRight,
+                        13.0,
+                        appearance::muted_text,
+                    ),
+                ]
+                .spacing(appearance::SPACE_S + 2.0)
+                .align_y(Alignment::Center),
+            )
+            .on_press(msg)
+            .padding([appearance::SPACE_S + 2.0, appearance::SPACE_M])
+            .width(Fill)
+            .style(appearance::card_button)
+        };
+
+        let options = column![
+            apple_primary,
+            browser_secondary,
+            container(divider_row).padding(iced::Padding::ZERO.top(appearance::SPACE_XS)),
+            optional_card(
+                appearance::Icon::ShieldCheck,
+                "Import Certificate or API Key",
+                "Offline .p12 + .mobileprovision or ASC .p8",
+                Message::SetupCredentials,
+            ),
+            optional_card(
+                appearance::Icon::Package,
+                "Skip for now",
+                "Ad-Hoc, pre-signed IPA, or export",
+                Message::SkipSignIn,
+            ),
+        ]
+        .spacing(appearance::SPACE_S)
+        .width(Fill);
+
+        column![logo, heading, subtitle, options]
+            .spacing(appearance::SPACE_M)
+            .align_x(Alignment::Center)
+            .into()
     }
 
     fn view_browser_wait(&self) -> Element<'_, Message> {
@@ -503,34 +475,100 @@ impl OnboardingScreen {
     }
 
     fn view_team(&self) -> Element<'_, Message> {
+        let header = column![
+            container(appearance::icon_badge(
+                appearance::Icon::Layers,
+                40.0,
+                19.0,
+                appearance::primary_text,
+            ))
+            .width(Fill)
+            .center_x(Fill),
+            text("Choose Developer Team")
+                .font(appearance::bold_font())
+                .size(appearance::FONT_SUBHEAD)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center),
+        ]
+        .spacing(appearance::SPACE_S)
+        .align_x(Alignment::Center);
+
         if self.teams_loading {
-            return container(text(t!("onboarding_loading_teams"))).into();
+            return column![
+                header,
+                row![
+                    appearance::svg_icon_spin(
+                        appearance::Icon::Loader,
+                        15.0,
+                        (self.pulse_tick as f32) * 0.6,
+                        appearance::primary_text,
+                    ),
+                    text(t!("onboarding_loading_teams"))
+                        .size(appearance::FONT_BODY)
+                        .style(|theme: &iced::Theme| text::Style {
+                            color: Some(appearance::muted_text(theme)),
+                        }),
+                ]
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(appearance::SPACE_M)
+            .align_x(Alignment::Center)
+            .into();
         }
 
         if let Some(ref error) = self.teams_error {
             let retry = button(text(t!("onboarding_retry")))
                 .on_press(Message::RetryTeams)
-                .style(appearance::s_button);
+                .style(appearance::p_button);
             return column![
-                components::copyable_error(error.clone(), appearance::FONT_BODY,),
+                header,
+                components::copyable_error(error.clone(), appearance::FONT_BODY),
                 retry,
             ]
             .spacing(appearance::SPACE_M)
+            .align_x(Alignment::Center)
             .into();
         }
 
-        let mut team_buttons = column![].spacing(appearance::SPACE_S);
+        let mut team_buttons = column![].spacing(appearance::SPACE_S).width(Fill);
         for team in &self.teams {
             let is_selected = self.selected_team_id.as_ref() == Some(&team.id);
-            let style = if is_selected {
-                appearance::p_button
-            } else {
-                appearance::s_button
-            };
-            let label = format!("{} ({})", team.name, team.id);
-            let team_button = button(text(label).align_x(Alignment::Start))
+            let row_content = row![
+                column![
+                    text(team.name.clone())
+                        .font(appearance::bold_font())
+                        .size(appearance::FONT_BODY),
+                    text(team.id.clone())
+                        .font(appearance::mono_font())
+                        .size(11.0)
+                        .style(|theme: &iced::Theme| text::Style {
+                            color: Some(appearance::muted_text(theme)),
+                        }),
+                ]
+                .spacing(2)
+                .width(Fill),
+                if is_selected {
+                    Element::from(appearance::svg_icon_themed(
+                        appearance::Icon::CheckCircle,
+                        16.0,
+                        appearance::primary_text,
+                    ))
+                } else {
+                    container(text("")).width(16.0).into()
+                },
+            ]
+            .spacing(appearance::SPACE_M)
+            .align_y(Alignment::Center);
+
+            let team_button = button(row_content)
                 .on_press(Message::SelectTeam(team.id.clone()))
-                .style(style)
+                .padding([appearance::SPACE_S + 2.0, appearance::SPACE_M])
+                .style(if is_selected {
+                    appearance::s_button
+                } else {
+                    appearance::card_button
+                })
                 .width(Fill);
             team_buttons = team_buttons.push(team_button);
         }
@@ -541,35 +579,89 @@ impl OnboardingScreen {
                 color: Some(appearance::muted_text(theme)),
             });
 
-        let continue_button = button(text(t!("onboarding_continue")))
-            .on_press_maybe(self.selected_team_id.clone().map(Message::ContinueTeam))
-            .style(appearance::p_button);
+        let continue_button = button(
+            text(t!("onboarding_continue"))
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center),
+        )
+        .on_press_maybe(self.selected_team_id.clone().map(Message::ContinueTeam))
+        .padding([appearance::SPACE_S + 2.0, appearance::SPACE_L])
+        .width(Fill)
+        .style(appearance::p_button);
 
-        column![team_buttons, helper, continue_button,]
+        column![header, team_buttons, helper, continue_button]
             .spacing(appearance::SPACE_M)
             .align_x(Alignment::Center)
             .into()
     }
 
     fn view_device(&self, device: Option<&Device>) -> Element<'_, Message> {
-        let heading = text(t!("onboarding_connect_device_heading"))
-            .font(appearance::bold_font())
-            .size(appearance::FONT_SUBHEAD);
-
-        let checklist = column![
-            text(t!("onboarding_device_checklist_1")),
-            text(t!("onboarding_device_checklist_2")),
-            text(t!("onboarding_device_checklist_3")),
+        let header = column![
+            container(appearance::icon_badge(
+                appearance::Icon::Smartphone,
+                42.0,
+                20.0,
+                appearance::primary_text,
+            ))
+            .width(Fill)
+            .center_x(Fill),
+            text(t!("onboarding_connect_device_heading"))
+                .font(appearance::bold_font())
+                .size(appearance::FONT_SUBHEAD)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center),
         ]
-        .spacing(appearance::SPACE_S);
+        .spacing(appearance::SPACE_S)
+        .align_x(Alignment::Center);
 
-        let status_line = match device {
-            None => {
-                text(t!("onboarding_waiting_device")).style(|theme: &iced::Theme| text::Style {
-                    color: Some(appearance::muted_text(theme)),
-                })
-            }
-            Some(d) => text(t!("onboarding_found_device", name = d.name.clone())),
+        let checklist_card = container(
+            column![
+                text(t!("onboarding_device_checklist_1")).size(appearance::FONT_CAPTION),
+                text(t!("onboarding_device_checklist_2")).size(appearance::FONT_CAPTION),
+                text(t!("onboarding_device_checklist_3")).size(appearance::FONT_CAPTION),
+            ]
+            .spacing(appearance::SPACE_S),
+        )
+        .padding(appearance::SPACE_M)
+        .width(Fill)
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(appearance::raised(theme, 0.03))),
+            border: iced::Border {
+                width: 1.0,
+                color: appearance::border_color(theme),
+                radius: appearance::RADIUS_M.into(),
+            },
+            ..Default::default()
+        });
+
+        let status_line: Element<'_, Message> = match device {
+            None => row![
+                appearance::svg_icon_spin(
+                    appearance::Icon::Loader,
+                    14.0,
+                    (self.pulse_tick as f32) * 0.45,
+                    appearance::muted_text,
+                ),
+                text(t!("onboarding_waiting_device"))
+                    .size(appearance::FONT_CAPTION)
+                    .style(|theme: &iced::Theme| text::Style {
+                        color: Some(appearance::muted_text(theme)),
+                    }),
+            ]
+            .spacing(appearance::SPACE_S)
+            .align_y(Alignment::Center)
+            .into(),
+            Some(d) => row![
+                appearance::svg_icon_themed(appearance::Icon::CheckCircle, 15.0, |t: &iced::Theme| {
+                    t.palette().success
+                }),
+                text(t!("onboarding_found_device", name = d.name.clone()))
+                    .size(appearance::FONT_BODY)
+                    .font(appearance::bold_font()),
+            ]
+            .spacing(appearance::SPACE_S)
+            .align_y(Alignment::Center)
+            .into(),
         };
 
         let mut trust_button = None;
@@ -579,8 +671,24 @@ impl OnboardingScreen {
             } else {
                 t!("onboarding_trust_computer").to_string()
             };
+            let btn_content: Element<'_, Message> = if self.pairing_in_progress {
+                row![
+                    appearance::svg_icon_spin(
+                        appearance::Icon::Loader,
+                        13.0,
+                        (self.pulse_tick as f32) * 0.65,
+                        appearance::primary_text,
+                    ),
+                    text(label),
+                ]
+                .spacing(appearance::SPACE_S)
+                .align_y(Alignment::Center)
+                .into()
+            } else {
+                text(label).into()
+            };
             trust_button = Some(
-                button(text(label))
+                button(btn_content)
                     .on_press_maybe(if self.pairing_in_progress {
                         None
                     } else {
@@ -594,11 +702,22 @@ impl OnboardingScreen {
         if let Some(ref result) = self.pair_result {
             match result {
                 Ok(()) => {
-                    status_extra = status_extra.push(text(t!("onboarding_pair_success")).style(
-                        |theme: &iced::Theme| text::Style {
-                            color: Some(theme.palette().success),
-                        },
-                    ));
+                    status_extra = status_extra.push(
+                        row![
+                            appearance::svg_icon_themed(
+                                appearance::Icon::CheckCircle,
+                                14.0,
+                                |t: &iced::Theme| t.palette().success,
+                            ),
+                            text(t!("onboarding_pair_success"))
+                                .size(appearance::FONT_CAPTION)
+                                .style(|theme: &iced::Theme| text::Style {
+                                    color: Some(theme.palette().success),
+                                }),
+                        ]
+                        .spacing(appearance::SPACE_XS)
+                        .align_y(Alignment::Center),
+                    );
                 }
                 Err(e) => {
                     status_extra = status_extra.push(components::copyable_error(
@@ -616,12 +735,13 @@ impl OnboardingScreen {
             container(text("")).width(Fill),
             button(text(t!("onboarding_finish")))
                 .on_press(Message::Finish)
+                .padding([appearance::SPACE_S, appearance::SPACE_L])
                 .style(appearance::p_button),
         ]
         .spacing(appearance::SPACE_S)
         .align_y(Alignment::Center);
 
-        let mut content = column![heading, checklist, status_line].spacing(appearance::SPACE_M);
+        let mut content = column![header, checklist_card, status_line].spacing(appearance::SPACE_M);
 
         if let Some(tb) = trust_button {
             content = content.push(tb);
