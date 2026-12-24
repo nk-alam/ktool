@@ -37,7 +37,7 @@ on:
         type: boolean
         default: false
       macos_runner:
-        description: "Primary macOS runner pool (auto-falls back to alternate pool if cancelled in queue)"
+        description: "Primary macOS runner pool (auto-falls back across alternate macOS pools if unavailable in queue)"
         type: choice
         options:
           - macos-15
@@ -504,7 +504,7 @@ jobs:
           path: dist/kTool-windows-${{ matrix.arch }}-setup.exe
 
   # ───────────────────────────────────────────────────────────────────────────
-  # 6. macOS (arm64 + x86_64 on ONE runner, with automatic pool fallback)
+  # 6. macOS (arm64 + x86_64 on ONE runner, with automatic multi-pool fallback)
   # ───────────────────────────────────────────────────────────────────────────
   build-macos:
     name: macOS (arm64 + x86_64) · dmg/zip
@@ -512,10 +512,16 @@ jobs:
     needs: [prepare]
     if: needs.prepare.outputs.run_release == 'true'
     timeout-minutes: 55
+    outputs:
+      runner_acquired: ${{ steps.acquired.outputs.ok }}
     env:
       HAS_CERTIFICATE: ${{ secrets.DEV_ID_P12_BASE64 != '' }}
       HAS_NOTARY_LOGIN: ${{ secrets.DEV_ID_P12_BASE64 != '' && secrets.APPLE_ID_PASSWORD != '' }}
     steps:
+      - name: Mark runner acquired
+        id: acquired
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -557,12 +563,22 @@ jobs:
     name: macOS Fallback (arm64 + x86_64) · dmg/zip
     runs-on: ${{ (inputs.macos_runner == 'macos-26') && 'macos-15' || 'macos-26' }}
     needs: [prepare, build-macos]
-    if: (!cancelled()) && needs.prepare.outputs.run_release == 'true' && needs.build-macos.result == 'cancelled'
+    if: >-
+      (!cancelled()) &&
+      needs.prepare.outputs.run_release == 'true' &&
+      needs.build-macos.result != 'success' &&
+      needs.build-macos.outputs.runner_acquired != 'true'
     timeout-minutes: 55
+    outputs:
+      runner_acquired: ${{ steps.acquired.outputs.ok }}
     env:
       HAS_CERTIFICATE: ${{ secrets.DEV_ID_P12_BASE64 != '' }}
       HAS_NOTARY_LOGIN: ${{ secrets.DEV_ID_P12_BASE64 != '' && secrets.APPLE_ID_PASSWORD != '' }}
     steps:
+      - name: Mark runner acquired
+        id: acquired
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -600,20 +616,73 @@ jobs:
           name: ktool-macos-all
           path: dist/out/*
 
+  build-macos-intel-fallback:
+    name: macOS Intel Fallback (arm64 + x86_64) · dmg/zip
+    runs-on: ${{ (inputs.macos_runner == 'macos-15-intel') && 'macos-15' || 'macos-15-intel' }}
+    needs: [prepare, build-macos, build-macos-fallback]
+    if: >-
+      (!cancelled()) &&
+      needs.prepare.outputs.run_release == 'true' &&
+      needs.build-macos.result != 'success' &&
+      needs.build-macos.outputs.runner_acquired != 'true' &&
+      needs.build-macos-fallback.result != 'success' &&
+      needs.build-macos-fallback.outputs.runner_acquired != 'true'
+    timeout-minutes: 55
+    env:
+      HAS_CERTIFICATE: ${{ secrets.DEV_ID_P12_BASE64 != '' }}
+      HAS_NOTARY_LOGIN: ${{ secrets.DEV_ID_P12_BASE64 != '' && secrets.APPLE_ID_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-rel-${{ (inputs.macos_runner == 'macos-15-intel') && 'macos-15' || 'macos-15-intel' }}
+
+      - name: Import Developer ID Certificate
+        if: env.HAS_CERTIFICATE == 'true'
+        uses: apple-actions/import-codesign-certs@5142e029c445c10ffc7149d172e540235a065466 # v7.0.0
+        with:
+          p12-file-base64: ${{ secrets.DEV_ID_P12_BASE64 }}
+          p12-password: ${{ secrets.DEV_ID_P12_PASSWORD }}
+
+      - name: Install create-dmg
+        run: brew install create-dmg
+
+      - name: Sync workspace version
+        if: needs.prepare.outputs.should_bump == 'true'
+        run: python3 .github/scripts/set-version.py "${{ needs.prepare.outputs.version }}"
+
+      - name: Build, bundle, sign & package macOS (arm64 & x86_64)
+        env:
+          IDENTITY: ${{ env.HAS_CERTIFICATE == 'true' && secrets.DEV_ID_IDENTITY_NAME || '-' }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          APPLE_ID_EMAIL: ${{ secrets.APPLE_ID_EMAIL }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_ID_TEAM: ${{ secrets.APPLE_ID_TEAM }}
+        run: bash .github/scripts/build-macos.sh
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ktool-macos-all
+          path: dist/out/*
+
   # ───────────────────────────────────────────────────────────────────────────
   # 7. Publish Release + SHA256SUMS + SLSA Provenance + Metainfo
   # ───────────────────────────────────────────────────────────────────────────
   publish-release:
     name: Publish Cross-Platform Release
     runs-on: ubuntu-24.04
-    needs: [prepare, verify-core, build-linux, build-windows-installer, build-macos, build-macos-fallback]
+    needs: [prepare, verify-core, build-linux, build-windows-installer, build-macos, build-macos-fallback, build-macos-intel-fallback]
     if: >-
       (!cancelled()) &&
       needs.prepare.outputs.run_release == 'true' &&
       needs.verify-core.result == 'success' &&
       needs.build-linux.result == 'success' &&
       needs.build-windows-installer.result == 'success' &&
-      (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success')
+      (needs.build-macos.result == 'success' || needs.build-macos-fallback.result == 'success' || needs.build-macos-intel-fallback.result == 'success')
     timeout-minutes: 15
     permissions:
       contents: write
