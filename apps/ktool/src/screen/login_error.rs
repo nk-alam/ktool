@@ -3,6 +3,7 @@ use rust_i18n::t;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LoginErrorKind {
     WrongCredentials,
+    AccountRejectedOnInit,
     AccountLocked,
     WrongCode,
     AccountNeedsAttention,
@@ -36,6 +37,13 @@ pub(crate) fn classify(error: &str) -> LoginErrorKind {
     // 1. Wrong verification code
     if has("bad 2fa code") || has("-21669") {
         return LoginErrorKind::WrongCode;
+    }
+
+    // 1b. GrandSlam init rejection (-20970). Apple's message says "account information was
+    // entered incorrectly", even though this fires before password verification. Check before
+    // `has("incorrect")` so users aren't told to reset a working password.
+    if has("-20970") {
+        return LoginErrorKind::AccountRejectedOnInit;
     }
 
     // 2. Wrong credentials (SRP errors)
@@ -145,6 +153,22 @@ pub(crate) fn troubleshooting(kind: LoginErrorKind, error: &str) -> Troubleshoot
             offer_reset_anisette: true,
             link: None,
             link_step: None,
+        },
+        LoginErrorKind::AccountRejectedOnInit => Troubleshooting {
+            title: t!("login_trouble_account_rejected_init_title").to_string(),
+            summary: t!("login_trouble_account_rejected_init_summary").to_string(),
+            steps: vec![
+                t!("login_trouble_account_rejected_init_step1").to_string(),
+                t!("login_trouble_account_rejected_init_step2").to_string(),
+                t!("login_trouble_account_rejected_init_step3").to_string(),
+                t!("login_trouble_account_rejected_init_step4").to_string(),
+            ],
+            offer_reset_anisette: true,
+            link: Some((
+                t!("login_trouble_account_rejected_init_link").to_string(),
+                "https://account.apple.com",
+            )),
+            link_step: Some(3),
         },
         LoginErrorKind::WrongCredentials => Troubleshooting {
             title: t!("login_trouble_wrong_credentials_title").to_string(),
@@ -393,9 +417,20 @@ mod tests {
     }
 
     #[test]
+    fn classify_minus_20970_beats_wrong_credentials() {
+        assert_eq!(
+            classify(
+                "Authentication SRP error -20970: Your account information was entered incorrectly."
+            ),
+            LoginErrorKind::AccountRejectedOnInit
+        );
+    }
+
+    #[test]
     fn troubleshooting_returns_non_empty_for_all_kinds() {
         let kinds = [
             LoginErrorKind::WrongCredentials,
+            LoginErrorKind::AccountRejectedOnInit,
             LoginErrorKind::AccountLocked,
             LoginErrorKind::WrongCode,
             LoginErrorKind::AccountNeedsAttention,

@@ -292,6 +292,14 @@ login_trouble_wrong_credentials_step3 = "Work or school (managed) Apple IDs can'
 login_trouble_wrong_credentials_step4 = "Forgot it? Reset it at iforgot.apple.com."
 login_trouble_wrong_credentials_link = "Reset password"
 
+login_trouble_account_rejected_init_title = "Apple rejected the sign-in request (-20970)"
+login_trouble_account_rejected_init_summary = "This error happens during Apple's initial handshake before your password is checked. Do not change your password or retry repeatedly."
+login_trouble_account_rejected_init_step1 = "Confirm your primary Apple ID email (no extra spaces or typos)."
+login_trouble_account_rejected_init_step2 = "Reset Anisette data or try another Anisette v3 server in Settings → Diagnostics."
+login_trouble_account_rejected_init_step3 = "Temporarily turn off any VPN, proxy, or iCloud Private Relay before trying again."
+login_trouble_account_rejected_init_step4 = "Check account.apple.com in a browser; if it signs in normally, wait a while before retrying or use an optional .p12 / .p8 signing profile."
+login_trouble_account_rejected_init_link = "Open account.apple.com"
+
 login_trouble_account_locked_title = "This Apple ID is locked"
 login_trouble_account_locked_summary = "Apple locked or disabled this account for security reasons."
 login_trouble_account_locked_step1 = "Unlock it at iforgot.apple.com."

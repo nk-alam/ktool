@@ -24,6 +24,27 @@ fn is_refused_identity_error(err: &Error) -> bool {
     matches!(err, Error::AuthSrpWithMessage(REFUSED_IDENTITY_ERROR_CODE, _))
 }
 
+/// Derives the SRP password buffer from Apple GrandSlam's chosen protocol (`s2k` or `s2k_fo`).
+fn derive_srp_password(
+    password: &str,
+    salt: &[u8],
+    iters: u32,
+    protocol: Option<&str>,
+) -> Result<[u8; 32], Error> {
+    let digest = Sha256::digest(password.as_bytes());
+    let hex_digest;
+    let secret_bytes: &[u8] = if protocol == Some("s2k_fo") {
+        hex_digest = hex::encode(digest);
+        hex_digest.as_bytes()
+    } else {
+        digest.as_slice()
+    };
+
+    let mut password_buf = [0u8; 32];
+    pbkdf2::pbkdf2::<hmac::Hmac<Sha256>>(secret_bytes, salt, iters, &mut password_buf)?;
+    Ok(password_buf)
+}
+
 impl Account {
     pub async fn login(
         appleid_closure: impl Fn() -> Result<(String, String), String>,
@@ -385,7 +406,7 @@ impl Account {
         username: &str,
         password: &str,
     ) -> Result<LoginState, Error> {
-        let username_for_spd = username.to_string().to_lowercase();
+        let username_for_spd = username.trim().to_lowercase();
         let srp_client = srp::Client::<G2048, Sha256>::new_with_options(false);
         let a: Vec<u8> = (0..32).map(|_| rand::random::<u8>()).collect();
         let a_pub = srp_client.compute_public_ephemeral(&a);
@@ -433,16 +454,9 @@ impl Account {
         let b_pub = field(&res, "B", |v| v.as_data())?;
         let iters = field(&res, "i", |v| v.as_signed_integer())?;
         let c = field(&res, "c", |v| v.as_string())?;
+        let protocol = res.get("sp").and_then(|v| v.as_string());
 
-        let hashed_password = Sha256::digest(password.as_bytes());
-
-        let mut password_buf = [0u8; 32];
-        pbkdf2::pbkdf2::<hmac::Hmac<Sha256>>(
-            &hashed_password,
-            salt,
-            iters as u32,
-            &mut password_buf,
-        )?;
+        let password_buf = derive_srp_password(password, salt, iters as u32, protocol)?;
 
         let verifier = srp_client
             .process_reply(&a, username_for_spd.as_bytes(), &password_buf, salt, b_pub)
@@ -573,5 +587,15 @@ mod tests {
             "Unexpected response".into(),
         )));
         assert!(!is_refused_identity_error(&Error::Bad2faCode));
+    }
+
+    #[test]
+    fn derive_srp_password_supports_s2k_and_s2k_fo() {
+        let salt = b"0123456789abcdef";
+        let s2k = derive_srp_password("example-pass", salt, 1000, Some("s2k")).unwrap();
+        let default = derive_srp_password("example-pass", salt, 1000, None).unwrap();
+        let s2k_fo = derive_srp_password("example-pass", salt, 1000, Some("s2k_fo")).unwrap();
+        assert_eq!(s2k, default);
+        assert_ne!(s2k, s2k_fo);
     }
 }
