@@ -235,22 +235,66 @@ jobs:
           dpkg-deb --contents "dist/kTool_${{ needs.prepare.outputs.version }}_amd64.deb" | grep -q './usr/share/applications/io.github.nkalam.kTool.desktop'
           rm -rf "$STUB_DIR" dist
 
-  verify-windows-and-macos:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  verify-windows:
+    name: Test (windows-latest)
+    runs-on: windows-latest
     needs: [prepare]
     if: needs.prepare.outputs.run_full_ci_matrix == 'true'
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-${{ matrix.os }}
+          shared-key: ci-windows-latest
+
+      - name: Check workspace binaries
+        run: cargo check --bins --workspace --locked
+
+      - name: Run unit tests
+        run: cargo test --workspace --exclude omnisette --exclude ktool_gestalt --locked
+
+  verify-macos:
+    name: Test (macOS)
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
+    needs: [prepare]
+    if: needs.prepare.outputs.run_full_ci_matrix == 'true'
+    timeout-minutes: 30
+    outputs:
+      runner_acquired: ${{ steps.acquired.outputs.ok }}
+    steps:
+      - name: Mark runner acquired
+        id: acquired
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ inputs.macos_runner || 'macos-15' }}
+
+      - name: Check workspace binaries
+        run: cargo check --bins --workspace --locked
+
+      - name: Run unit tests
+        run: cargo test --workspace --exclude omnisette --exclude ktool_gestalt --locked
+
+  verify-macos-fallback:
+    name: Test (macOS Fallback)
+    runs-on: ${{ (inputs.macos_runner == 'macos-15-intel') && 'macos-15' || 'macos-15-intel' }}
+    needs: [prepare, verify-macos]
+    if: >-
+      (!cancelled()) &&
+      needs.prepare.outputs.run_full_ci_matrix == 'true' &&
+      needs.verify-macos.result != 'success' &&
+      needs.verify-macos.outputs.runner_acquired != 'true'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ (inputs.macos_runner == 'macos-15-intel') && 'macos-15' || 'macos-15-intel' }}
 
       - name: Check workspace binaries
         run: cargo check --bins --workspace --locked
@@ -716,51 +760,93 @@ jobs:
           cat upload/SHA256SUMS.txt
 
       - name: Generate categorized release notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VER: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
         run: |
-          TAG="${{ needs.prepare.outputs.tag }}"
-          VER="${{ needs.prepare.outputs.version }}"
-          BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
-          {
-            echo "## kTool ${TAG} — Cross-platform iOS IPA installer and signer"
-            echo ""
-            echo "kTool is an open-source desktop IPA installer and sideloading tool for Linux, macOS, and Windows. Sign and install iOS apps with an Apple ID, an App Store Connect API key, or an offline certificate, and manage connected devices from the native GUI or command-line interface."
-            echo ""
-            echo "### What's included"
-            echo "- Native desktop app and CLI for Linux, macOS, and Windows."
-            echo "- iOS IPA signing with Apple ID, App Store Connect API, or offline certificate workflows."
-            echo "- Device installation, app management, and configurable HTTPS app catalog sources."
-            echo "- Checksums and GitHub build provenance for release verification."
-            echo ""
-            echo "### Downloads"
-            echo ""
-            echo "| Platform | Package | Architecture | Format |"
-            echo "| --- | --- | --- | --- |"
-            echo "| **Linux (Debian / Ubuntu)** | [\`kTool_${VER}_amd64.deb\`](${BASE}/kTool_${VER}_amd64.deb) | x86_64 | \`.deb\` |"
-            echo "| **Linux (Debian / Ubuntu)** | [\`kTool_${VER}_arm64.deb\`](${BASE}/kTool_${VER}_arm64.deb) | aarch64 | \`.deb\` |"
-            echo "| **Linux (Fedora / RHEL)** | [\`ktool-${VER}-1.x86_64.rpm\`](${BASE}/ktool-${VER}-1.x86_64.rpm) | x86_64 | \`.rpm\` |"
-            echo "| **Linux (Fedora / RHEL)** | [\`ktool-${VER}-1.aarch64.rpm\`](${BASE}/ktool-${VER}-1.aarch64.rpm) | aarch64 | \`.rpm\` |"
-            echo "| **Linux (Arch / Manjaro)** | [\`ktool-${VER}-1-x86_64.pkg.tar.zst\`](${BASE}/ktool-${VER}-1-x86_64.pkg.tar.zst) | x86_64 | \`.pkg.tar.zst\` |"
-            echo "| **Linux (Arch / Manjaro)** | [\`ktool-${VER}-1-aarch64.pkg.tar.zst\`](${BASE}/ktool-${VER}-1-aarch64.pkg.tar.zst) | aarch64 | \`.pkg.tar.zst\` |"
-            echo "| **Linux (Universal)** | [\`kTool-linux-x86_64.appimage\`](${BASE}/kTool-linux-x86_64.appimage) | x86_64 | \`.appimage\` |"
-            echo "| **Linux (Universal)** | [\`kTool-linux-aarch64.appimage\`](${BASE}/kTool-linux-aarch64.appimage) | aarch64 | \`.appimage\` |"
-            echo "| **Linux (Portable)** | [\`kTool-linux-x86_64.tar.gz\`](${BASE}/kTool-linux-x86_64.tar.gz) · [\`aarch64\`](${BASE}/kTool-linux-aarch64.tar.gz) | x86_64 / aarch64 | \`.tar.gz\` |"
-            echo "| **macOS (Apple Silicon)** | [\`kTool-macos-arm64.dmg\`](${BASE}/kTool-macos-arm64.dmg) · [\`zip\`](${BASE}/kTool-macos-arm64.zip) | arm64 | \`.dmg\` / \`.zip\` |"
-            echo "| **macOS (Intel)** | [\`kTool-macos-x86_64.dmg\`](${BASE}/kTool-macos-x86_64.dmg) · [\`zip\`](${BASE}/kTool-macos-x86_64.zip) | x86_64 | \`.dmg\` / \`.zip\` |"
-            echo "| **Windows (Installer)** | [\`kTool-windows-x86_64-setup.exe\`](${BASE}/kTool-windows-x86_64-setup.exe) · [\`arm64\`](${BASE}/kTool-windows-arm64-setup.exe) · [\`x86\`](${BASE}/kTool-windows-x86-setup.exe) | x64 / arm64 / x86 | NSIS \`.exe\` |"
-            echo "| **Windows (Portable)** | [\`kTool-windows-x86_64-portable.exe\`](${BASE}/kTool-windows-x86_64-portable.exe) · [\`zip\`](${BASE}/kTool-windows-x86_64.zip) | x64 | \`.exe\` / \`.zip\` |"
-            echo "| **Checksums** | [\`SHA256SUMS.txt\`](${BASE}/SHA256SUMS.txt) | All | SHA-256 |"
-            echo ""
-            echo "### Quick install"
-            echo "- **Debian / Ubuntu:** \`sudo apt install ./kTool_${VER}_amd64.deb\`"
-            echo "- **Fedora / RHEL:** \`sudo dnf install ./ktool-${VER}-1.x86_64.rpm\`"
-            echo "- **Arch Linux:** \`sudo pacman -U ./ktool-${VER}-1-x86_64.pkg.tar.zst\`"
-            echo "- **Linux USB support:** \`sudo systemctl enable --now usbmuxd\`"
-            echo "- **macOS (ad-hoc signed):** Right-click \`kTool.app\` → **Open** on first launch."
-            echo ""
-            echo "For signing requirements, setup instructions, and troubleshooting, see the [README](https://github.com/${{ github.repository }}#readme). Verify downloaded files with \`SHA256SUMS.txt\` before installing."
-            echo ""
-            echo "---"
-          } > release-notes.md
+          python3 - <<'PY' > release-notes.md
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          ver = os.environ["VER"]
+          repo = os.environ["REPO"]
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+
+          heading_subtitle = ""
+          changelog_body = ""
+          changelog_path = Path("CHANGELOG.md")
+          if changelog_path.is_file():
+              text = changelog_path.read_text(encoding="utf-8")
+              pattern = re.compile(
+                  rf"^##\s+v?{re.escape(ver)}(?:\s+[—–-]\s+([^\n]+))?[^\n]*\n(.*?)(?=\n##\s|\Z)",
+                  re.MULTILINE | re.DOTALL,
+              )
+              match = pattern.search(text)
+              if match:
+                  heading_subtitle = (match.group(1) or "").strip()
+                  body = match.group(2).strip()
+                  body = re.sub(r"(?:\n\s*---\s*)+\Z", "", body).strip()
+                  changelog_body = body
+
+          if heading_subtitle:
+              title_line = f"## kTool {tag} — {heading_subtitle}"
+          else:
+              title_line = f"## kTool {tag} — Cross-platform iOS IPA installer and signer"
+
+          lines = [
+              title_line,
+              "",
+              "kTool is an open-source desktop IPA installer and signer for Linux, macOS, and Windows. Sign and install iOS apps with an Apple ID (primary), an optional `.p12` + `.mobileprovision` certificate, an App Store Connect `.p8` key, or Ad-Hoc mode from the native GUI or CLI.",
+              "",
+          ]
+
+          if changelog_body:
+              lines.extend([changelog_body, ""])
+          else:
+              lines.extend([
+                  "### What's included",
+                  "- Native desktop app and CLI for Linux, macOS, and Windows.",
+                  "- Apple ID + 2FA, offline `.p12` + `.mobileprovision`, App Store Connect `.p8`, and Ad-Hoc signing.",
+                  "- Device installation, app management, and configurable HTTPS app catalog sources.",
+                  "- SHA-256 checksums and SLSA build provenance for release verification.",
+                  "",
+              ])
+
+          lines.extend([
+              "### Downloads",
+              "",
+              "| Platform | Package | Architecture | Format |",
+              "| --- | --- | --- | --- |",
+              f"| **Linux (Debian / Ubuntu)** | [`kTool_{ver}_amd64.deb`]({base}/kTool_{ver}_amd64.deb) · [`arm64.deb`]({base}/kTool_{ver}_arm64.deb) | x86_64 / aarch64 | `.deb` |",
+              f"| **Linux (Fedora / RHEL)** | [`ktool-{ver}-1.x86_64.rpm`]({base}/ktool-{ver}-1.x86_64.rpm) · [`aarch64.rpm`]({base}/ktool-{ver}-1.aarch64.rpm) | x86_64 / aarch64 | `.rpm` |",
+              f"| **Linux (Arch / Manjaro)** | [`x86_64.pkg.tar.zst`]({base}/ktool-{ver}-1-x86_64.pkg.tar.zst) · [`aarch64`]({base}/ktool-{ver}-1-aarch64.pkg.tar.zst) | x86_64 / aarch64 | `.pkg.tar.zst` |",
+              f"| **Linux (Universal)** | [`x86_64.appimage`]({base}/kTool-linux-x86_64.appimage) · [`aarch64.appimage`]({base}/kTool-linux-aarch64.appimage) | x86_64 / aarch64 | `.appimage` |",
+              f"| **Linux (Portable)** | [`kTool-linux-x86_64.tar.gz`]({base}/kTool-linux-x86_64.tar.gz) · [`aarch64`]({base}/kTool-linux-aarch64.tar.gz) | x86_64 / aarch64 | `.tar.gz` |",
+              f"| **macOS (Apple Silicon)** | [`kTool-macos-arm64.dmg`]({base}/kTool-macos-arm64.dmg) · [`zip`]({base}/kTool-macos-arm64.zip) | arm64 | `.dmg` / `.zip` |",
+              f"| **macOS (Intel)** | [`kTool-macos-x86_64.dmg`]({base}/kTool-macos-x86_64.dmg) · [`zip`]({base}/kTool-macos-x86_64.zip) | x86_64 | `.dmg` / `.zip` |",
+              f"| **Windows (Installer)** | [`x86_64-setup.exe`]({base}/kTool-windows-x86_64-setup.exe) · [`arm64`]({base}/kTool-windows-arm64-setup.exe) · [`x86`]({base}/kTool-windows-x86-setup.exe) | x64 / arm64 / x86 | NSIS `.exe` |",
+              f"| **Windows (Portable)** | [`x86_64-portable.exe`]({base}/kTool-windows-x86_64-portable.exe) · [`arm64`]({base}/kTool-windows-arm64-portable.exe) · [`x86`]({base}/kTool-windows-x86-portable.exe) | x64 / arm64 / x86 | `.exe` |",
+              f"| **Windows (Archive)** | [`x86_64.zip`]({base}/kTool-windows-x86_64.zip) · [`arm64.zip`]({base}/kTool-windows-arm64.zip) · [`x86.zip`]({base}/kTool-windows-x86.zip) | x64 / arm64 / x86 | `.zip` |",
+              f"| **CLI (`ktool-cli`)** | [Linux `x64`]({base}/ktool-cli-linux-x86_64) · [`arm64`]({base}/ktool-cli-linux-aarch64) · [macOS `arm64`]({base}/ktool-cli-macos-arm64.tar.gz) · [`x64`]({base}/ktool-cli-macos-x86_64.tar.gz) · [Win `x64`]({base}/ktool-cli-windows-x86_64.exe) · [`arm64`]({base}/ktool-cli-windows-arm64.exe) · [`x86`]({base}/ktool-cli-windows-x86.exe) | All | Binary / `.tar.gz` |",
+              f"| **Checksums** | [`SHA256SUMS.txt`]({base}/SHA256SUMS.txt) | All | SHA-256 |",
+              "",
+              "### Quick install",
+              f"- **Debian / Ubuntu:** `sudo apt install ./kTool_{ver}_amd64.deb`",
+              f"- **Fedora / RHEL:** `sudo dnf install ./ktool-{ver}-1.x86_64.rpm`",
+              f"- **Arch Linux:** `sudo pacman -U ./ktool-{ver}-1-x86_64.pkg.tar.zst`",
+              "- **Linux USB support:** `sudo systemctl enable --now usbmuxd`",
+              "- **macOS (ad-hoc signed):** Right-click `kTool.app` → **Open** on first launch.",
+              "",
+              f"For signing requirements, setup instructions, and troubleshooting, see the [README](https://github.com/{repo}#readme). Verify downloads with `SHA256SUMS.txt` before installing.",
+              "",
+              "---",
+          ])
+
+          print("\n".join(lines))
+          PY
           cat release-notes.md
 
       - name: Attest build provenance (SLSA)
