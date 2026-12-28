@@ -1,1 +1,11 @@
 blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Q&A, Help & Ideas)
+    url: https://github.com/nk-alam/ktool/discussions
+    about: Ask signing/setup questions, share repositories, or propose features with the community.
+  - name: Troubleshooting & FAQ
+    url: https://github.com/nk-alam/ktool#shortcuts--troubleshooting
+    about: Quick fixes for 0xe8008015, 0xe8008018, usbmuxd, and Apple ID sign-in errors.
+  - name: Security Policy
+    url: https://github.com/nk-alam/ktool/security/policy
+    about: Report security vulnerabilities privately.

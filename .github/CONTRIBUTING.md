@@ -19,7 +19,7 @@ Thank you for helping improve **kTool (IPA Installer)**! Pull requests, bug repo
 | --- | --- |
 | `apps/ktool` | Desktop GUI (`iced` 0.14, `wgpu`, Lucide vector SVGs) |
 | `apps/ktool-cli` | Headless CLI (`clap`) |
-| `crates/ktool_core` | Apple SRP auth, 2FA, ASC API, CSR/`.p12`/`.mobileprovision`, Mach-O, OS keyring |
+| `crates/ktool_core` | Apple SRP auth, 2FA, ASC API, CSR/`.p12`/`.mobileprovision`, pure-Rust OCSP (`ocsp.rs`), Mach-O, OS keyring |
 | `crates/ktool_store` | Persistent JSON store, credential metadata, dynamic Apps Store source configs |
 | `crates/ktool_utils` | IPA extraction, bundle editing, tweak injection, signing orchestration, `idevice` |
 | `crates/ktool_gestalt` | macOS-only MobileGestalt wrapper |
@@ -39,6 +39,14 @@ Please verify:
 - **HTTPS-only** official/open-source feeds when touching default Apps Store sources (no pirated or cracked repositories).
 - **Never commit secrets**, Apple IDs, `.p12`/`.p8`/`.mobileprovision` files, or personal data.
 - Preserve existing MIT copyright headers and do not break non-destructive config migration (`~/.config/AetherSign` / `~/.config/PlumeImpactor` → `~/.config/kTool`).
+
+## Ways to Contribute
+
+- **Good first issues:** Browse [`good first issue`](https://github.com/nk-alam/ktool/labels/good%20first%20issue) and [`help wanted`](https://github.com/nk-alam/ktool/labels/help%20wanted).
+- **Translations:** Update or add TOML files under `locales/` (using `locales/en.toml` as the source of truth).
+- **Packaging:** Help bring kTool to Homebrew Cask, Flathub, WinGet, Scoop, and AUR.
+- **Discussions:** Ask questions or propose features in [GitHub Discussions](https://github.com/nk-alam/ktool/discussions).
+- **Credits:** Contributors are recognized in [`CONTRIBUTORS.md`](../CONTRIBUTORS.md).
 
 ## Opening Issues
 

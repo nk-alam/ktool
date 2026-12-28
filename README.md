@@ -9,6 +9,7 @@
     <a href="https://github.com/nk-alam/ktool/releases"><img src="https://img.shields.io/github/downloads/nk-alam/ktool/total?style=for-the-badge&color=0ea5e9&labelColor=0f172a&label=DOWNLOADS" alt="Downloads" /></a>
     <a href="https://github.com/nk-alam/ktool/actions/workflows/master.yml"><img src="https://img.shields.io/github/actions/workflow/status/nk-alam/ktool/master.yml?style=for-the-badge&labelColor=0f172a&label=BUILD" alt="Build Status" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-10b981?style=for-the-badge&labelColor=0f172a" alt="MIT License" /></a>
+    <a href="https://github.com/nk-alam/ktool/labels/good%20first%20issue"><img src="https://img.shields.io/badge/PRs-WELCOME-8b5cf6?style=for-the-badge&labelColor=0f172a" alt="PRs Welcome" /></a>
     <a href="https://github.com/nk-alam/ktool/stargazers"><img src="https://img.shields.io/github/stars/nk-alam/ktool?style=for-the-badge&color=f59e0b&labelColor=0f172a&label=STARS" alt="GitHub Stars" /></a>
   </p>
 
@@ -127,24 +128,24 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deep technical details.
 
 ## Download
 
-Latest release: [**`kTool v2.0.1`**](https://github.com/nk-alam/ktool/releases/tag/v2.0.1) — `31` checksummed & [SLSA-attested](https://github.com/nk-alam/ktool/attestations/86064898) assets:
+Latest release: [**`kTool v2.0.2`**](https://github.com/nk-alam/ktool/releases/tag/v2.0.2) — `31` checksummed & [SLSA-attested](https://github.com/nk-alam/ktool/attestations) assets:
 
 | Platform | Architecture | Downloads |
 | --- | :---: | --- |
-| **Debian / Ubuntu / Mint** | `x86_64` · `aarch64` | [`kTool_2.0.1_amd64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool_2.0.1_amd64.deb) · [`arm64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool_2.0.1_arm64.deb) |
-| **Fedora / RHEL / openSUSE** | `x86_64` · `aarch64` | [`ktool-2.0.1-1.x86_64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/ktool-2.0.1-1.x86_64.rpm) · [`aarch64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/ktool-2.0.1-1.aarch64.rpm) |
-| **Arch / Manjaro / EndeavourOS** | `x86_64` · `aarch64` | [`x86_64.pkg.tar.zst`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/ktool-2.0.1-1-x86_64.pkg.tar.zst) · [`aarch64`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/ktool-2.0.1-1-aarch64.pkg.tar.zst) |
-| **Linux Universal / Portable** | `x86_64` · `aarch64` | [`x86_64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-linux-x86_64.appimage) · [`aarch64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-linux-aarch64.appimage) · [`tar.gz`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-linux-x86_64.tar.gz) |
-| **macOS** | `arm64` · `x86_64` | [`arm64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-macos-arm64.dmg) · [`arm64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-macos-arm64.zip) · [`x86_64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-macos-x86_64.dmg) · [`x86_64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-macos-x86_64.zip) |
-| **Windows Installer** | `x64` · `arm64` · `x86` | [`x86_64-setup.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-windows-x86_64-setup.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-windows-arm64-setup.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-windows-x86-setup.exe) |
-| **Windows Portable** | `x64` · `arm64` · `x86` | [`x86_64-portable.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-windows-x86_64-portable.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-windows-arm64-portable.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/kTool-windows-x86-portable.exe) |
-| **CLI & Checksums** | All | [`ktool-cli-*`](https://github.com/nk-alam/ktool/releases/tag/v2.0.1) · [`SHA256SUMS.txt`](https://github.com/nk-alam/ktool/releases/download/v2.0.1/SHA256SUMS.txt) |
+| **Debian / Ubuntu / Mint** | `x86_64` · `aarch64` | [`kTool_2.0.2_amd64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool_2.0.2_amd64.deb) · [`arm64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool_2.0.2_arm64.deb) |
+| **Fedora / RHEL / openSUSE** | `x86_64` · `aarch64` | [`ktool-2.0.2-1.x86_64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1.x86_64.rpm) · [`aarch64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1.aarch64.rpm) |
+| **Arch / Manjaro / EndeavourOS** | `x86_64` · `aarch64` | [`x86_64.pkg.tar.zst`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1-x86_64.pkg.tar.zst) · [`aarch64`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1-aarch64.pkg.tar.zst) |
+| **Linux Universal / Portable** | `x86_64` · `aarch64` | [`x86_64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-linux-x86_64.appimage) · [`aarch64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-linux-aarch64.appimage) · [`tar.gz`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-linux-x86_64.tar.gz) |
+| **macOS** | `arm64` · `x86_64` | [`arm64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-arm64.dmg) · [`arm64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-arm64.zip) · [`x86_64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-x86_64.dmg) · [`x86_64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-x86_64.zip) |
+| **Windows Installer** | `x64` · `arm64` · `x86` | [`x86_64-setup.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86_64-setup.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-arm64-setup.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86-setup.exe) |
+| **Windows Portable** | `x64` · `arm64` · `x86` | [`x86_64-portable.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86_64-portable.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-arm64-portable.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86-portable.exe) |
+| **CLI & Checksums** | All | [`ktool-cli-*`](https://github.com/nk-alam/ktool/releases/tag/v2.0.2) · [`SHA256SUMS.txt`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/SHA256SUMS.txt) |
 
 ```bash
 # Linux quick install + USB device support
-sudo apt install ./kTool_2.0.1_amd64.deb             # Debian / Ubuntu
-sudo dnf install ./ktool-2.0.1-1.x86_64.rpm          # Fedora / RHEL
-sudo pacman -U ./ktool-2.0.1-1-x86_64.pkg.tar.zst    # Arch Linux
+sudo apt install ./kTool_2.0.2_amd64.deb             # Debian / Ubuntu
+sudo dnf install ./ktool-2.0.2-1.x86_64.rpm          # Fedora / RHEL
+sudo pacman -U ./ktool-2.0.2-1-x86_64.pkg.tar.zst    # Arch Linux
 sudo systemctl enable --now usbmuxd                  # Required for USB detection
 
 # Verify download integrity
@@ -212,10 +213,13 @@ Packaging targets: `make deb`, `make linux PROFILE=release APPIMAGE=1`, `make ma
 
 <img src="docs/assets/divider.svg" width="100%" alt="" />
 
-## Contributing, Security & License
+## Contributing, Creators & License
 
-- **Contributing:** [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) · **Code of Conduct:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · **Security:** [`SECURITY.md`](SECURITY.md) · **Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
-- **Credits:** Upstream foundation by [Samara M](https://github.com/khcrysalis) ([MIT `LICENSE`](LICENSE)) · [`idevice`](https://github.com/jkcoxson/idevice) · `apple-codesign` · `omnisette` · [`iced`](https://iced.rs) · [Lucide Icons](https://lucide.dev) · [AltStore](https://altstore.io) / [SideStore](https://sidestore.io)
+Contributions from every community are welcome — code, bug reports, translations (`locales/`), packaging, documentation, and testing across Linux, macOS, and Windows:
+
+- **Start here:** [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) · [**Good First Issues**](https://github.com/nk-alam/ktool/labels/good%20first%20issue) · [**Help Wanted**](https://github.com/nk-alam/ktool/labels/help%20wanted) · [**Discussions**](https://github.com/nk-alam/ktool/discussions)
+- **Policies & History:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) · [`SECURITY.md`](SECURITY.md) · [`CHANGELOG.md`](CHANGELOG.md)
+- **Original Creators & Credits:** See [`CONTRIBUTORS.md`](CONTRIBUTORS.md) — built on the MIT-licensed foundation of **Samara M** ([@khcrysalis](https://github.com/khcrysalis) / [@claration](https://github.com/claration), *Impactor* / *PlumeImpactor*) and **Paige**, plus [`idevice`](https://github.com/jkcoxson/idevice) ([@jkcoxson](https://github.com/jkcoxson)), [`apple-codesign`](https://github.com/indygreg/apple-platform-rs) ([@indygreg](https://github.com/indygreg)), `omnisette`, [`SideStore`](https://sidestore.io) / [`AltStore`](https://altstore.io), [`zsign`](https://github.com/zhlynn/zsign), [`iced`](https://iced.rs), [Lucide Icons](https://lucide.dev), and our community contributors ([@seyed-sabbagh](https://github.com/seyed-sabbagh)).
 
 <div align="center">
   <p>Maintained by <a href="https://github.com/nk-alam"><strong>Nk Alam</strong></a> · <a href="LICENSE">MIT License</a></p>
