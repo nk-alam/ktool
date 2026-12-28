@@ -450,16 +450,26 @@ jobs:
       - name: Install minimal mingw-w64 toolchain (x86_64)
         if: matrix.arch == 'x86_64'
         run: |
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
-            gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev nasm
+          PKGS="gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev nasm"
+          if ! (timeout 420 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update && \
+                timeout 420 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends $PKGS); then
+            echo "::warning::Default Ubuntu mirror timed out or failed; falling back to archive.ubuntu.com"
+            sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+            timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+            timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends $PKGS
+          fi
 
       - name: Install minimal mingw-w64 toolchain (x86)
         if: matrix.arch == 'x86'
         run: |
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
-            gcc-mingw-w64-i686-posix binutils-mingw-w64-i686 mingw-w64-i686-dev nasm
+          PKGS="gcc-mingw-w64-i686-posix binutils-mingw-w64-i686 mingw-w64-i686-dev nasm"
+          if ! (timeout 420 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update && \
+                timeout 420 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends $PKGS); then
+            echo "::warning::Default Ubuntu mirror timed out or failed; falling back to archive.ubuntu.com"
+            sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+            timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+            timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y --no-install-recommends $PKGS
+          fi
 
       - name: Sync workspace version (Linux cross-compile)
         if: needs.prepare.outputs.should_bump == 'true' && matrix.arch != 'arm64'
