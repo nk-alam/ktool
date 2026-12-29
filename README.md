@@ -128,24 +128,24 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deep technical details.
 
 ## Download
 
-Latest release: [**`kTool v2.0.2`**](https://github.com/nk-alam/ktool/releases/tag/v2.0.2) — `31` checksummed & [SLSA-attested](https://github.com/nk-alam/ktool/attestations) assets:
+Latest release: [**`kTool v2.0.3`**](https://github.com/nk-alam/ktool/releases/tag/v2.0.3) — `31` checksummed & [SLSA-attested](https://github.com/nk-alam/ktool/attestations) assets:
 
 | Platform | Architecture | Downloads |
 | --- | :---: | --- |
-| **Debian / Ubuntu / Mint** | `x86_64` · `aarch64` | [`kTool_2.0.2_amd64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool_2.0.2_amd64.deb) · [`arm64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool_2.0.2_arm64.deb) |
-| **Fedora / RHEL / openSUSE** | `x86_64` · `aarch64` | [`ktool-2.0.2-1.x86_64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1.x86_64.rpm) · [`aarch64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1.aarch64.rpm) |
-| **Arch / Manjaro / EndeavourOS** | `x86_64` · `aarch64` | [`x86_64.pkg.tar.zst`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1-x86_64.pkg.tar.zst) · [`aarch64`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/ktool-2.0.2-1-aarch64.pkg.tar.zst) |
-| **Linux Universal / Portable** | `x86_64` · `aarch64` | [`x86_64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-linux-x86_64.appimage) · [`aarch64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-linux-aarch64.appimage) · [`tar.gz`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-linux-x86_64.tar.gz) |
-| **macOS** | `arm64` · `x86_64` | [`arm64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-arm64.dmg) · [`arm64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-arm64.zip) · [`x86_64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-x86_64.dmg) · [`x86_64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-macos-x86_64.zip) |
-| **Windows Installer** | `x64` · `arm64` · `x86` | [`x86_64-setup.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86_64-setup.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-arm64-setup.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86-setup.exe) |
-| **Windows Portable** | `x64` · `arm64` · `x86` | [`x86_64-portable.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86_64-portable.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-arm64-portable.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/kTool-windows-x86-portable.exe) |
-| **CLI & Checksums** | All | [`ktool-cli-*`](https://github.com/nk-alam/ktool/releases/tag/v2.0.2) · [`SHA256SUMS.txt`](https://github.com/nk-alam/ktool/releases/download/v2.0.2/SHA256SUMS.txt) |
+| **Debian / Ubuntu / Mint** | `x86_64` · `aarch64` | [`kTool_2.0.3_amd64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool_2.0.3_amd64.deb) · [`arm64.deb`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool_2.0.3_arm64.deb) |
+| **Fedora / RHEL / openSUSE** | `x86_64` · `aarch64` | [`ktool-2.0.3-1.x86_64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/ktool-2.0.3-1.x86_64.rpm) · [`aarch64.rpm`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/ktool-2.0.3-1.aarch64.rpm) |
+| **Arch / Manjaro / EndeavourOS** | `x86_64` · `aarch64` | [`x86_64.pkg.tar.zst`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/ktool-2.0.3-1-x86_64.pkg.tar.zst) · [`aarch64`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/ktool-2.0.3-1-aarch64.pkg.tar.zst) |
+| **Linux Universal / Portable** | `x86_64` · `aarch64` | [`x86_64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-linux-x86_64.appimage) · [`aarch64.appimage`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-linux-aarch64.appimage) · [`tar.gz`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-linux-x86_64.tar.gz) |
+| **macOS** | `arm64` · `x86_64` | [`arm64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-macos-arm64.dmg) · [`arm64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-macos-arm64.zip) · [`x86_64.dmg`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-macos-x86_64.dmg) · [`x86_64.zip`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-macos-x86_64.zip) |
+| **Windows Installer** | `x64` · `arm64` · `x86` | [`x86_64-setup.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-windows-x86_64-setup.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-windows-arm64-setup.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-windows-x86-setup.exe) |
+| **Windows Portable** | `x64` · `arm64` · `x86` | [`x86_64-portable.exe`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-windows-x86_64-portable.exe) · [`arm64`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-windows-arm64-portable.exe) · [`x86`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/kTool-windows-x86-portable.exe) |
+| **CLI & Checksums** | All | [`ktool-cli-*`](https://github.com/nk-alam/ktool/releases/tag/v2.0.3) · [`SHA256SUMS.txt`](https://github.com/nk-alam/ktool/releases/download/v2.0.3/SHA256SUMS.txt) |
 
 ```bash
 # Linux quick install + USB device support
-sudo apt install ./kTool_2.0.2_amd64.deb             # Debian / Ubuntu
-sudo dnf install ./ktool-2.0.2-1.x86_64.rpm          # Fedora / RHEL
-sudo pacman -U ./ktool-2.0.2-1-x86_64.pkg.tar.zst    # Arch Linux
+sudo apt install ./kTool_2.0.3_amd64.deb             # Debian / Ubuntu
+sudo dnf install ./ktool-2.0.3-1.x86_64.rpm          # Fedora / RHEL
+sudo pacman -U ./ktool-2.0.3-1-x86_64.pkg.tar.zst    # Arch Linux
 sudo systemctl enable --now usbmuxd                  # Required for USB detection
 
 # Verify download integrity
@@ -184,7 +184,7 @@ cargo test --workspace --exclude omnisette --exclude ktool_gestalt --locked
 cargo build --bins --workspace --release --locked
 ```
 
-Packaging targets: `make deb`, `make linux PROFILE=release APPIMAGE=1`, `make macos PROFILE=release BUNDLE=1`, `make windows PROFILE=release NSIS=1`. Releases run manually via [`.github/workflows/master.yml`](.github/workflows/master.yml) (**MasterFlow**) with selectable version bumping and `macos-15` → `macos-26` queue fallback.
+Packaging targets: `make deb`, `make linux PROFILE=release APPIMAGE=1`, `make macos PROFILE=release BUNDLE=1`, `make windows PROFILE=release NSIS=1`. Releases run manually via [`.github/workflows/master.yml`](.github/workflows/master.yml) (**MasterFlow**) with selectable version bumping, `CHANGELOG.md`-driven release notes, and automatic macOS runner fallbacks (`macos-15` → `macos-26` → `macos-15-intel`).
 
 ## Shortcuts & Troubleshooting
 
