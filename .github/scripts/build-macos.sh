@@ -8,6 +8,11 @@ set -euo pipefail
 : "${IDENTITY:=-}"
 : "${HAS_NOTARY_LOGIN:=false}"
 
+# Release binaries are stripped below and .dSYM bundles are not shipped;
+# skipping full debuginfo/dsymutil cuts dual-arch CI build time substantially.
+export CARGO_PROFILE_RELEASE_DEBUG=0
+export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off
+
 mkdir -p dist/out
 for PAIR in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x86_64"; do
   TARGET="${PAIR%%:*}"

@@ -565,7 +565,7 @@ jobs:
     runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     needs: [prepare]
     if: needs.prepare.outputs.run_release == 'true'
-    timeout-minutes: 55
+    timeout-minutes: 90
     outputs:
       runner_acquired: ${{ steps.acquired.outputs.ok }}
     env:
@@ -622,7 +622,7 @@ jobs:
       needs.prepare.outputs.run_release == 'true' &&
       needs.build-macos.result != 'success' &&
       needs.build-macos.outputs.runner_acquired != 'true'
-    timeout-minutes: 55
+    timeout-minutes: 90
     outputs:
       runner_acquired: ${{ steps.acquired.outputs.ok }}
     env:
@@ -681,7 +681,7 @@ jobs:
       needs.build-macos.outputs.runner_acquired != 'true' &&
       needs.build-macos-fallback.result != 'success' &&
       needs.build-macos-fallback.outputs.runner_acquired != 'true'
-    timeout-minutes: 55
+    timeout-minutes: 90
     env:
       HAS_CERTIFICATE: ${{ secrets.DEV_ID_P12_BASE64 != '' }}
       HAS_NOTARY_LOGIN: ${{ secrets.DEV_ID_P12_BASE64 != '' && secrets.APPLE_ID_PASSWORD != '' }}
